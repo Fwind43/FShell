@@ -97,8 +97,20 @@ fn is_free(port: u16) -> bool {
     TcpSocket::new_v4().is_ok_and(|s| s.bind((Ipv4Addr::UNSPECIFIED, port).into()).is_ok())
 }
 
-/// Now and then VcXsrv lets in every local program for as long as it runs, even
-/// with a readable cookie file. Only a new process helps then.
+/// VcXsrv reads the cookie file as text: 0x1a ends the file and 0x0d 0x0a
+/// becomes one byte. With either in the cookie it lets in every local program.
+fn new_cookie() -> Result<[u8; 16]> {
+    let mut cookie = [0; 16];
+    loop {
+        getrandom::fill(&mut cookie).map_err(|e| anyhow!("No random numbers: {e}"))?;
+        if !cookie.iter().any(|byte| matches!(byte, 0x0d | 0x1a)) {
+            return Ok(cookie);
+        }
+    }
+}
+
+/// Replaces a server that lets in everyone, for example because another program
+/// kept it from reading the cookie file.
 async fn start(exe: &Path) -> Result<Server> {
     let deadline = Instant::now() + READY_TIMEOUT;
     for attempt in 1..=MAX_STARTS {
@@ -113,8 +125,7 @@ async fn start(exe: &Path) -> Result<Server> {
 async fn start_once(exe: &Path, attempt: u32, deadline: Instant) -> Result<Option<Server>> {
     // Leaves the low numbers to X servers that the user starts.
     let number = (20..100).find(|n| is_free(6000 + n)).context("No free X display")?;
-    let mut cookie = [0; 16];
-    getrandom::fill(&mut cookie).map_err(|e| anyhow!("No random numbers: {e}"))?;
+    let cookie = new_cookie()?;
     let auth = std::env::temp_dir().join(format!("fshell-{}-{attempt}.xauth", std::process::id()));
     std::fs::write(&auth, xauth_entry(&cookie)).context("Cannot write the X cookie")?;
 
@@ -229,6 +240,14 @@ mod tests {
         assert_eq!(&entry[8..26], PROTOCOL.as_bytes());
         assert_eq!(entry[26..28], [0, 16]);
         assert_eq!(entry[28..], [7; 16]);
+    }
+
+    #[test]
+    fn cookies_survive_reading_as_text() {
+        for _ in 0..2000 {
+            let cookie = new_cookie().unwrap();
+            assert!(!cookie.contains(&0x1a) && !cookie.contains(&0x0d));
+        }
     }
 
     #[tokio::test]
