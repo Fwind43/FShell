@@ -72,6 +72,13 @@
     <dialog id="editor" aria-labelledby="editor-title">
       <form autocomplete="off" spellcheck="false">
         <h2 id="editor-title">New session</h2>
+        <label>Type
+          <select name="protocol">
+            <option value="ssh">SSH</option>
+            <option value="serial">Serial</option>
+          </select>
+        </label>
+        <fieldset id="ssh-fields">
         <label>Host <input name="host" required pattern="[^\s@]+" title="Host name or address, without the user" /></label>
         <label>Port <input name="port" type="number" min="1" max="65535" value="22" required /></label>
         <label>User <input name="user" required /></label>
@@ -79,10 +86,21 @@
         <label id="forget-password" class="check"><input name="forget" type="checkbox" /> Forget the saved password</label>
         <label>Private key path <input name="keyPath" /></label>
         <label class="check" title="Needs an X server on this computer, such as VcXsrv, Xming or XQuartz"><input name="x11" type="checkbox" /> Forward X11 to this computer</label>
+        <p class="hint">The password goes to your system credential store, not to a file.</p>
+        </fieldset>
+        <fieldset id="serial-fields">
+          <label>Serial port <input name="path" list="serial-ports" required /></label>
+          <datalist id="serial-ports"></datalist>
+          <label>Baud rate <input name="baud" type="number" min="1" max="4294967295" value="115200" list="bauds" required /></label>
+          <datalist id="bauds"><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option><option>921600</option></datalist>
+          <label>Data bits <select name="dataBits"><option>8</option><option>7</option><option>6</option><option>5</option></select></label>
+          <label>Stop bits <select name="stopBits"><option>1</option><option>2</option></select></label>
+          <label>Parity <select name="parity"><option value="none">None</option><option value="odd">Odd</option><option value="even">Even</option></select></label>
+          <label>Flow control <select name="flow"><option value="none">None</option><option value="software">XON/XOFF</option><option value="hardware">RTS/CTS</option></select></label>
+        </fieldset>
         <label>Name <input name="name" placeholder="user@host" /></label>
         <label>Group <input name="group" list="groups" /></label>
         <datalist id="groups"></datalist>
-        <p class="hint">The password goes to your system credential store, not to a file.</p>
         <p id="editor-error" role="alert"></p>
         <footer>
           <button class="primary" value="connect">Save and connect</button>

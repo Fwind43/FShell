@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { $, button, menu } from "./dom";
 import { Tab } from "./panes";
+import type { SerialOptions } from "./session";
 
 interface Profile {
   id: string;
@@ -12,6 +13,7 @@ interface Profile {
   keyPath: string | null;
   x11: boolean;
   hasPassword: boolean;
+  serial: SerialOptions | null;
 }
 
 const list = $("profiles");
@@ -23,7 +25,11 @@ const folded = new Set<string>();
 let profiles: Profile[] = [];
 let editing: Profile | undefined;
 
-function connect({ id, name, host, port, user, keyPath, x11 }: Profile): void {
+const address = ({ serial, user, host, port }: Profile) =>
+  serial ? `${serial.path} ${serial.baud}` : `${user}@${host}:${port}`;
+
+function connect({ id, name, host, port, user, keyPath, x11, serial }: Profile): void {
+  if (serial) return void new Tab({ kind: "serial", options: serial }, name);
   new Tab({ kind: "ssh", options: { host, port, user, keyPath: keyPath ?? undefined, x11 }, profile: id }, name);
 }
 
@@ -46,7 +52,7 @@ function render(): void {
   const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = profiles
     .filter((p) => {
-      const text = `${p.name} ${p.group} ${p.user}@${p.host}:${p.port}`.toLowerCase();
+      const text = `${p.name} ${p.group} ${address(p)}`.toLowerCase();
       return words.every((word) => text.includes(word));
     })
     .sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name, undefined, { numeric: true }));
@@ -70,7 +76,7 @@ function row(profile: Profile): HTMLElement {
   const el = document.createElement("div");
   el.className = "profile";
   const open = button(profile.name, () => connect(profile));
-  open.title = `${profile.user}@${profile.host}:${profile.port}`;
+  open.title = address(profile);
   const actions = (x: number, y: number) =>
     menu(x, y, [
       ["Connect", () => connect(profile)],
@@ -108,7 +114,12 @@ function edit(profile?: Profile, copy = false): void {
   $("editor-title").textContent = editing ? "Edit session" : "New session";
   if (profile) {
     for (const name of ["name", "group", "host", "user"] as const) field(name).value = profile[name];
-    field("port").value = String(profile.port);
+    if (profile.serial) {
+      field("protocol").value = "serial";
+      for (const [name, value] of Object.entries(profile.serial)) field(name).value = String(value);
+    } else {
+      field("port").value = String(profile.port);
+    }
     field("keyPath").value = profile.keyPath ?? "";
     field("x11").checked = profile.x11;
   }
@@ -117,25 +128,50 @@ function edit(profile?: Profile, copy = false): void {
   const names = [...new Set(profiles.map((p) => p.group).filter(Boolean))];
   $("groups").replaceChildren(...names.map((name) => new Option(name)));
   dialog.showModal();
-  field("host").focus();
+  showProtocol();
+}
+
+/** Disabled fields are skipped by form validation. */
+function showProtocol(): void {
+  const serial = field("protocol").value === "serial";
+  for (const [id, on] of [["ssh-fields", !serial], ["serial-fields", serial]] as const) {
+    const fields = $<HTMLFieldSetElement>(id);
+    fields.disabled = fields.hidden = !on;
+  }
+  field("name").placeholder = serial ? "Serial port" : "user@host";
+  field(serial ? "path" : "host").focus();
+  if (!serial) return;
+  invoke<string[]>("list_serial_ports").then(
+    (ports) => $("serial-ports").replaceChildren(...ports.map((port) => new Option(port))),
+    (error) => ($("editor-error").textContent = String(error)),
+  );
 }
 
 form.onsubmit = async (e) => {
   e.preventDefault();
   const text = (name: string) => field(name).value.trim();
   const host = text("host").replace(/^\[(.*)\]$/, "$1");
+  const serial = field("protocol").value !== "serial" ? null : {
+    path: text("path"),
+    baud: Number(text("baud")),
+    dataBits: Number(text("dataBits")),
+    stopBits: Number(text("stopBits")),
+    parity: text("parity"),
+    flow: text("flow"),
+  };
   const profile: Profile = {
     id: editing?.id ?? crypto.randomUUID(),
-    name: text("name") || `${text("user")}@${host}`,
+    name: text("name") || (serial ? serial.path : `${text("user")}@${host}`),
     group: text("group"),
-    host,
-    port: Number(text("port")),
-    user: text("user"),
-    keyPath: text("keyPath") || null,
-    x11: field("x11").checked,
+    host: serial ? "" : host,
+    port: serial ? 0 : Number(text("port")),
+    user: serial ? "" : text("user"),
+    keyPath: (!serial && text("keyPath")) || null,
+    x11: !serial && field("x11").checked,
     hasPassword: false,
+    serial,
   };
-  const password = field("forget").checked ? "" : field("password").value || null;
+  const password = serial || field("forget").checked ? "" : field("password").value || null;
   try {
     await invoke("save_profile", { profile, password });
   } catch (error) {
@@ -157,5 +193,6 @@ export function toggleSidebar(): void {
 $("sidebar").hidden = localStorage.getItem("sidebar") === "hidden";
 $("toggle-sidebar").onclick = toggleSidebar;
 $("new-profile").onclick = () => edit();
+field("protocol").onchange = showProtocol;
 $("editor-cancel").onclick = () => dialog.close();
 filter.oninput = render;

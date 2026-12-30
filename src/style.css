@@ -34,6 +34,8 @@ button, input, select {
   color: inherit;
   font: inherit;
 }
+/* Selects indent their text by another 4px. */
+select { padding: 0 5px; }
 button { white-space: nowrap; cursor: pointer; }
 button:hover { border-color: var(--accent); }
 button.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
@@ -117,7 +119,7 @@ dialog label.check { display: flex; gap: 6px; padding-left: 120px; }
 dialog label.check input { height: auto; margin: 0; }
 dialog form > p { margin: 0 0 10px; overflow-wrap: anywhere; }
 dialog form > input { width: 100%; }
-dialog .hint { margin: 8px 0 0; color: var(--muted); }
+dialog .hint { margin: 8px 0; color: var(--muted); }
 dialog footer { display: flex; gap: 6px; margin-top: 12px; }
 #editor-error { margin: 6px 0 0; color: var(--danger); overflow-wrap: anywhere; }
 #editor-error:empty { display: none; }
@@ -150,6 +152,6 @@ dialog footer { display: flex; gap: 6px; margin-top: 12px; }
 #forwards-list div { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
 #forwards-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #forwards-list:not(:empty) { margin-bottom: 10px; border-bottom: 1px solid var(--line); }
-#forwards fieldset { margin: 0; padding: 0; border: 0; }
+dialog fieldset { margin: 0; padding: 0; border: 0; }
 #forwards-note { color: var(--danger); }
 #forwards-note:empty { display: none; }

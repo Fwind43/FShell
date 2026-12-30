@@ -1,10 +1,11 @@
-//! Saved SSH sessions. Passwords live in the system credential store, never in the file.
+//! Saved SSH and serial sessions. Passwords live in the system credential store, never in the file.
 
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::serial::SerialOptions;
 use crate::ssh::SshOptions;
 use crate::store::JsonFile;
 
@@ -26,6 +27,9 @@ pub struct Profile {
     pub x11: bool,
     #[serde(default)]
     pub has_password: bool,
+    /// Set for serial sessions, which leave the SSH fields empty.
+    #[serde(default)]
+    pub serial: Option<SerialOptions>,
 }
 
 pub struct Profiles(JsonFile<Vec<Profile>>);
@@ -121,7 +125,14 @@ mod tests {
             key_path: None,
             x11: false,
             has_password: false,
+            serial: None,
         }
+    }
+
+    #[test]
+    fn reads_files_from_before_serial_sessions() {
+        let old = r#"{"id":"a","name":"a","host":"one","port":22,"user":"root"}"#;
+        assert_eq!(serde_json::from_str::<Profile>(old).unwrap(), profile("a", "one"));
     }
 
     #[test]

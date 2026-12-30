@@ -13,7 +13,17 @@ export interface SshOptions {
   x11?: boolean;
 }
 
+export interface SerialOptions {
+  path: string;
+  baud: number;
+  dataBits: number;
+  stopBits: number;
+  parity: string;
+  flow: string;
+}
+
 export type Target =
+  | { kind: "serial"; options: SerialOptions }
   | { kind: "local"; shell?: string }
   | { kind: "ssh"; options: SshOptions; profile?: string };
 
@@ -63,6 +73,8 @@ export class TerminalSession {
     const common = { id: this.id, cols: this.term.cols, rows: this.term.rows, data, events };
     if (target.kind === "local") {
       await invoke("open_local", { ...common, shell: target.shell ?? null });
+    } else if (target.kind === "serial") {
+      await invoke("open_serial", { ...common, options: target.options });
     } else {
       await invoke("open_ssh", { ...common, options: target.options, profile: target.profile ?? null });
     }

@@ -2,6 +2,7 @@ mod forward;
 mod hostkeys;
 mod local;
 mod profiles;
+mod serial;
 mod session;
 mod sftp;
 mod ssh;
@@ -84,6 +85,25 @@ fn open_local(
     let (session, cmds) = register(&app, id, events);
     let work = local::run(session.clone(), cmds, shell, cols, rows, data_sink(data));
     supervise(handle, id, session, work);
+}
+
+#[tauri::command]
+fn open_serial(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: u32,
+    options: serial::SerialOptions,
+    data: Channel<InvokeResponseBody>,
+    events: Channel<Event>,
+) {
+    let (session, cmds) = register(&app, id, events);
+    let work = serial::run(session.clone(), cmds, options, data_sink(data));
+    supervise(handle, id, session, work);
+}
+
+#[tauri::command]
+fn list_serial_ports() -> Result<Vec<String>, String> {
+    serial::ports().map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
@@ -307,6 +327,8 @@ pub fn run() {
             remove_forward,
             list_forwards,
             open_ssh,
+            open_serial,
+            list_serial_ports,
             write,
             resize,
             ack,
