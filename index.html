@@ -10,6 +10,7 @@
   </head>
   <body>
     <header>
+      <button id="toggle-sidebar" title="Saved sessions (Ctrl+Shift+B)" aria-label="Toggle saved sessions">☰</button>
       <nav id="tabs" role="tablist" aria-label="Sessions"></nav>
       <button id="new-local" title="New local terminal (Ctrl+Shift+T)" aria-label="New local terminal">+</button>
       <form id="connect">
@@ -18,8 +19,36 @@
         <button>Connect</button>
       </form>
     </header>
+    <aside id="sidebar" aria-label="Saved sessions">
+      <div class="tools">
+        <input id="filter" type="search" placeholder="Find a session" aria-label="Find a session" autocomplete="off" spellcheck="false" />
+        <button id="new-profile">New</button>
+      </div>
+      <div id="profiles"></div>
+    </aside>
     <main id="panes">
-      <p id="empty">No open sessions. Press + for a local terminal, or enter an SSH address above.</p>
+      <p id="empty">No open sessions. Press + for a local terminal, pick a saved session, or enter an SSH address above.</p>
     </main>
+    <dialog id="editor" aria-labelledby="editor-title">
+      <form autocomplete="off" spellcheck="false">
+        <h2 id="editor-title">New session</h2>
+        <label>Host <input name="host" required pattern="[^\s@]+" title="Host name or address, without the user" /></label>
+        <label>Port <input name="port" type="number" min="1" max="65535" value="22" required /></label>
+        <label>User <input name="user" required /></label>
+        <label>Password <input name="password" type="password" autocomplete="new-password" /></label>
+        <label id="forget-password" class="check"><input name="forget" type="checkbox" /> Forget the saved password</label>
+        <label>Private key path <input name="keyPath" /></label>
+        <label>Name <input name="name" placeholder="user@host" /></label>
+        <label>Group <input name="group" list="groups" /></label>
+        <datalist id="groups"></datalist>
+        <p class="hint">The password goes to your system credential store, not to a file.</p>
+        <p id="editor-error" role="alert"></p>
+        <footer>
+          <button class="primary" value="connect">Save and connect</button>
+          <button value="save">Save</button>
+          <button id="editor-cancel" type="button">Cancel</button>
+        </footer>
+      </form>
+    </dialog>
   </body>
 </html>

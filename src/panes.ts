@@ -1,0 +1,361 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { ITheme } from "@xterm/xterm";
+import { $, button, menu } from "./dom";
+import { type SessionEvent, type Target, TerminalSession } from "./session";
+
+const FONT = '"Cascadia Mono", "SF Mono", "DejaVu Sans Mono", Consolas, monospace';
+const dark = matchMedia("(prefers-color-scheme: dark)");
+
+function theme(): ITheme {
+  return dark.matches
+    ? { background: "#0f1518", foreground: "#dbe4e2", cursor: "#5ed6a0", selectionBackground: "#2f5a4c" }
+    : {
+        background: "#fafbf9", foreground: "#1b2528", cursor: "#0b6b4b", selectionBackground: "#b5dccb",
+        yellow: "#8a6100", brightYellow: "#7a5600", green: "#1b7a3d", brightGreen: "#176b35",
+        cyan: "#0b7285", brightCyan: "#0a6374", white: "#5c6b68", brightWhite: "#3d4a47",
+      };
+}
+
+export type Direction = "row" | "column";
+
+const tabs: Tab[] = [];
+let active: Tab | undefined;
+
+export const activeTab = () => active;
+
+class Pane {
+  readonly element = document.createElement("section");
+  session?: TerminalSession;
+  ended = false;
+  waiting = false;
+  private notice?: HTMLElement;
+
+  constructor(readonly tab: Tab, readonly target: Target, readonly title: string) {
+    this.element.className = "pane";
+    this.element.addEventListener("focusin", () => tab.select(this));
+  }
+
+  /** The pane must already be in the document. */
+  connect(): void {
+    this.session?.dispose();
+    this.clearNotice();
+    this.ended = false;
+    const session = new TerminalSession(theme(), FONT);
+    this.session = session;
+    this.element.prepend(session.element);
+    activate(this.tab);
+    session
+      .start(this.target, (event) => {
+        if (this.session === session) this.onEvent(event);
+      })
+      .catch((error) => this.onEvent({ type: "exit", message: String(error), code: null }));
+    session.term.focus();
+  }
+
+  focus(): void {
+    const control = this.notice?.querySelector<HTMLElement>("input, button");
+    if (control) control.focus();
+    else this.session?.term.focus();
+  }
+
+  private onEvent(event: SessionEvent): void {
+    switch (event.type) {
+      case "connected":
+        this.clearNotice();
+        break;
+      case "hostKey":
+        this.ask(
+          `First connection to ${event.host}:${event.port}. Check this fingerprint with the server owner.\n${event.algorithm} ${event.fingerprint}`,
+          [], "Trust and connect",
+        );
+        break;
+      case "prompt":
+        this.ask([event.title, event.instructions].filter(Boolean).join("\n"), event.prompts, "Continue");
+        break;
+      case "exit":
+        this.onExit(event.message, event.code);
+    }
+  }
+
+  private onExit(message: string, code: number | null): void {
+    if (this.target.kind === "local" && !message && code === 0) return this.tab.closePane(this);
+    this.ended = true;
+    const bar = this.show("div", message || `Session ended${code === null ? "" : ` with code ${code}`}.`);
+    bar.classList.toggle("error", message !== "");
+    if (this.target.kind === "ssh" && message.startsWith("The host key of")) {
+      const { host, port } = this.target.options;
+      bar.append(button("Forget old key", () => {
+        invoke("forget_host", { host, port }).then(() => this.connect(), (e) => this.onExit(String(e), null));
+      }));
+    }
+    bar.append(button("Reconnect", () => this.connect()), button("Close", () => this.tab.closePane(this)));
+    this.tab.sync();
+  }
+
+  private ask(text: string, prompts: { label: string; echo: boolean }[], submit: string): void {
+    const session = this.session!;
+    const form = this.show("form", text) as HTMLFormElement;
+    const inputs = prompts.map((prompt) => {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = prompt.echo ? "text" : "password";
+      input.autocomplete = "off";
+      label.append(prompt.label, input);
+      form.append(label);
+      return input;
+    });
+    const finish = (answer: string[] | null) => {
+      this.clearNotice();
+      session.respond(answer);
+      session.term.focus();
+    };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      finish(inputs.map((input) => input.value));
+    };
+    form.append(button(submit), button("Cancel", () => finish(null)));
+    // Answering must be deliberate, so a host key question focuses Cancel.
+    this.waiting = true;
+    this.tab.sync();
+    if (active === this.tab && this.tab.current === this) {
+      (inputs[0] ?? (form.lastElementChild as HTMLElement)).focus();
+    }
+  }
+
+  private show(tag: "div" | "form", text: string): HTMLElement {
+    this.clearNotice();
+    const el = document.createElement(tag);
+    el.className = "notice";
+    const p = document.createElement("p");
+    p.textContent = text;
+    el.append(p);
+    this.element.append(el);
+    this.notice = el;
+    return el;
+  }
+
+  private clearNotice(): void {
+    this.notice?.remove();
+    this.notice = undefined;
+    this.waiting = false;
+    this.tab.sync();
+  }
+}
+
+/** A tab holds a tree: `.split` boxes with two children each, panes as leaves. */
+export class Tab {
+  readonly head = document.createElement("div");
+  readonly view = document.createElement("div");
+  readonly panes: Pane[] = [];
+  current: Pane;
+  private name?: string;
+  private readonly label = button("", () => activate(this));
+  private readonly closer = button("×", () => this.close());
+
+  constructor(target: Target, title: string) {
+    this.current = new Pane(this, target, title);
+    this.panes.push(this.current);
+    this.head.className = "tab";
+    this.label.className = "title";
+    this.label.setAttribute("role", "tab");
+    this.label.ondblclick = () => this.rename();
+    this.closer.className = "close";
+    this.head.append(this.label, this.closer);
+    this.head.onauxclick = (e) => {
+      if (e.button === 1) this.close();
+    };
+    this.head.onpointerdown = (e) => this.drag(e);
+    this.head.oncontextmenu = (e) => {
+      e.preventDefault();
+      activate(this);
+      menu(e.clientX, e.clientY, [
+        ["Duplicate", () => void new Tab(this.current.target, this.current.title)],
+        ["Split right", () => this.split("row")],
+        ["Split down", () => this.split("column")],
+        ["Rename", () => this.rename()],
+        ["Close", () => this.close()],
+        ["Close others", () => [...tabs].forEach((tab) => tab !== this && tab.close())],
+      ]);
+    };
+    this.view.className = "view";
+    this.view.append(this.current.element);
+    $("tabs").append(this.head);
+    $("panes").append(this.view);
+    tabs.push(this);
+    this.current.connect();
+  }
+
+  split(direction: Direction): void {
+    const from = this.current;
+    const pane = new Pane(this, from.target, from.title);
+    const box = document.createElement("div");
+    box.className = `split ${direction}`;
+    box.style.flexGrow = from.element.style.flexGrow;
+    from.element.style.flexGrow = "";
+    from.element.replaceWith(box);
+    box.append(from.element, divider(direction), pane.element);
+    this.panes.splice(this.panes.indexOf(from) + 1, 0, pane);
+    pane.connect();
+  }
+
+  closePane(pane: Pane): void {
+    const index = this.panes.indexOf(pane);
+    if (index < 0) return;
+    if (this.panes.length === 1) return this.close();
+    this.panes.splice(index, 1);
+    pane.session?.dispose();
+    const box = pane.element.parentElement!;
+    const sibling = (box.firstElementChild === pane.element ? box.lastElementChild : box.firstElementChild) as HTMLElement;
+    sibling.style.flexGrow = box.style.flexGrow;
+    box.replaceWith(sibling);
+    if (this.current === pane) this.select(this.panes[Math.min(index, this.panes.length - 1)]);
+    if (active === this) this.current.focus();
+    this.sync();
+  }
+
+  close(): void {
+    const index = tabs.indexOf(this);
+    if (index < 0) return;
+    tabs.splice(index, 1);
+    for (const pane of this.panes) pane.session?.dispose();
+    this.head.remove();
+    this.view.remove();
+    if (active !== this) return;
+    active = undefined;
+    const next = tabs[Math.min(index, tabs.length - 1)];
+    if (next) activate(next);
+    else $("empty").hidden = false;
+  }
+
+  select(pane: Pane): void {
+    if (this.current === pane || !this.panes.includes(pane)) return;
+    this.current = pane;
+    this.sync();
+  }
+
+  /** Moves focus to the nearest pane in a direction given as a unit vector. */
+  move(dx: number, dy: number): void {
+    const center = (pane: Pane) => {
+      const r = pane.element.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2];
+    };
+    const [x, y] = center(this.current);
+    let best: Pane | undefined;
+    let least = Infinity;
+    for (const pane of this.panes) {
+      const [px, py] = center(pane);
+      const along = (px - x) * dx + (py - y) * dy;
+      const across = Math.abs((px - x) * dy) + Math.abs((py - y) * dx);
+      if (along > 1 && along + 2 * across < least) {
+        least = along + 2 * across;
+        best = pane;
+      }
+    }
+    best?.focus();
+  }
+
+  show(): void {
+    this.view.hidden = false;
+    for (const { session } of this.panes) if (session?.term.element) session.show();
+    this.current.focus();
+    this.head.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  hide(): void {
+    this.view.hidden = true;
+    for (const { session } of this.panes) session?.hide();
+  }
+
+  retheme(): void {
+    for (const { session } of this.panes) if (session) session.term.options.theme = theme();
+  }
+
+  sync(): void {
+    const title = this.name ?? this.current.title;
+    this.label.textContent = title;
+    this.label.title = title;
+    this.closer.setAttribute("aria-label", `Close ${title}`);
+    this.label.setAttribute("aria-selected", String(active === this));
+    this.head.classList.toggle("active", active === this);
+    this.head.classList.toggle("ended", this.panes.every((pane) => pane.ended));
+    this.head.classList.toggle("attention", active !== this && this.panes.some((pane) => pane.waiting));
+    for (const pane of this.panes) pane.element.classList.toggle("current", pane === this.current);
+  }
+
+  private rename(): void {
+    const input = document.createElement("input");
+    input.value = this.label.textContent ?? "";
+    input.setAttribute("aria-label", "Tab name");
+    const finish = (keep: boolean) => {
+      input.onblur = null;
+      if (keep) this.name = input.value.trim() || undefined;
+      input.replaceWith(this.label);
+      this.sync();
+      if (active === this) this.current.focus();
+    };
+    input.onblur = () => finish(true);
+    input.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === "Escape") finish(e.key === "Enter");
+    };
+    this.label.replaceWith(input);
+    input.select();
+  }
+
+  /** Pointer events, because the webview reserves native drag and drop for files. */
+  private drag(down: PointerEvent): void {
+    if (down.button !== 0 || down.target instanceof HTMLInputElement) return;
+    const stop = new AbortController();
+    const { signal } = stop;
+    let moving = false;
+    window.addEventListener("pointermove", (e) => {
+      moving ||= Math.abs(e.clientX - down.clientX) > 6;
+      if (!moving) return;
+      for (const other of tabs) {
+        const r = other.head.getBoundingClientRect();
+        if (other === this || e.clientX < r.left || e.clientX > r.right) continue;
+        const before = e.clientX < r.left + r.width / 2;
+        if (other.head[before ? "previousElementSibling" : "nextElementSibling"] === this.head) return;
+        other.head[before ? "before" : "after"](this.head);
+        tabs.splice(tabs.indexOf(this), 1);
+        tabs.splice(tabs.indexOf(other) + (before ? 0 : 1), 0, this);
+        return;
+      }
+    }, { signal });
+    for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => stop.abort(), { signal });
+  }
+}
+
+function divider(direction: Direction): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "divider";
+  el.setAttribute("role", "separator");
+  el.onpointerdown = (down) => {
+    down.preventDefault();
+    el.setPointerCapture(down.pointerId);
+    el.onpointermove = (e) => {
+      const r = el.parentElement!.getBoundingClientRect();
+      const at = direction === "row" ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height;
+      const share = Math.min(Math.max(at, 0.1), 0.9);
+      (el.previousElementSibling as HTMLElement).style.flexGrow = String(share);
+      (el.nextElementSibling as HTMLElement).style.flexGrow = String(1 - share);
+    };
+    el.onlostpointercapture = () => {
+      el.onpointermove = null;
+    };
+  };
+  return el;
+}
+
+export function activate(tab: Tab): void {
+  $("empty").hidden = true;
+  if (active !== tab) active?.hide();
+  active = tab;
+  tab.show();
+  for (const each of tabs) each.sync();
+}
+
+export function cycle(step: number): void {
+  if (active) activate(tabs[(tabs.indexOf(active) + step + tabs.length) % tabs.length]);
+}
+
+dark.onchange = () => tabs.forEach((tab) => tab.retheme());

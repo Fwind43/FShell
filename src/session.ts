@@ -14,7 +14,7 @@ export interface SshOptions {
 
 export type Target =
   | { kind: "local"; shell?: string }
-  | { kind: "ssh"; options: SshOptions };
+  | { kind: "ssh"; options: SshOptions; profile?: string };
 
 export type SessionEvent =
   | { type: "connected" }
@@ -63,7 +63,7 @@ export class TerminalSession {
     if (target.kind === "local") {
       await invoke("open_local", { ...common, shell: target.shell ?? null });
     } else {
-      await invoke("open_ssh", { ...common, options: target.options });
+      await invoke("open_ssh", { ...common, options: target.options, profile: target.profile ?? null });
     }
   }
 
@@ -82,7 +82,6 @@ export class TerminalSession {
     }
     this.observer.observe(this.element);
     this.refit();
-    this.term.focus();
   }
 
   hide(): void {

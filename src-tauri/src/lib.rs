@@ -1,7 +1,9 @@
 mod hostkeys;
 mod local;
+mod profiles;
 mod session;
 mod ssh;
+mod store;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -14,12 +16,14 @@ use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
 use tauri::{AppHandle, Manager, State};
 
 use hostkeys::HostKeys;
+use profiles::{Profile, Profiles};
 use session::{Cmd, DataSink, Event, Session};
 use ssh::SshOptions;
 
 struct App {
     sessions: Mutex<HashMap<u32, Arc<Session>>>,
     hosts: Arc<HostKeys>,
+    profiles: Arc<Profiles>,
 }
 
 impl App {
@@ -82,7 +86,8 @@ fn open_ssh(
     handle: AppHandle,
     app: State<'_, App>,
     id: u32,
-    options: SshOptions,
+    mut options: SshOptions,
+    profile: Option<String>,
     cols: u16,
     rows: u16,
     data: Channel<InvokeResponseBody>,
@@ -90,7 +95,19 @@ fn open_ssh(
 ) {
     let (session, cmds) = register(&app, id, events);
     let hosts = app.hosts.clone();
-    let work = ssh::run(session.clone(), cmds, hosts, options, cols, rows, data_sink(data));
+    let profiles = app.profiles.clone();
+    let shell = session.clone();
+    let work = async move {
+        if let Some(profile) = profile {
+            let to = options.clone();
+            // A locked credential store must not block the login: the user is asked instead.
+            match blocking(move || profiles.password(&profile, &to)).await {
+                Ok(password) => options.password = password,
+                Err(e) => eprintln!("{e}"),
+            }
+        }
+        ssh::run(shell, cmds, hosts, options, cols, rows, data_sink(data)).await
+    };
     supervise(handle, id, session, work);
 }
 
@@ -145,6 +162,37 @@ fn forget_host(app: State<'_, App>, host: String, port: u16) -> Result<(), Strin
     app.hosts.forget(&host, port).map_err(|e| format!("{e:#}"))
 }
 
+/// Credential stores may wait for the user to unlock them, so keep them off async threads.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn list_profiles(app: State<'_, App>) -> Vec<Profile> {
+    app.profiles.list()
+}
+
+#[tauri::command]
+async fn save_profile(
+    app: State<'_, App>,
+    profile: Profile,
+    password: Option<String>,
+) -> Result<(), String> {
+    let profiles = app.profiles.clone();
+    blocking(move || profiles.save(profile, password)).await
+}
+
+#[tauri::command]
+async fn delete_profile(app: State<'_, App>, id: String) -> Result<(), String> {
+    let profiles = app.profiles.clone();
+    blocking(move || profiles.delete(&id)).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -153,6 +201,7 @@ pub fn run() {
             app.manage(App {
                 sessions: Mutex::default(),
                 hosts: Arc::new(HostKeys::load(dir.join("known_hosts.json"))?),
+                profiles: Arc::new(Profiles::load(dir.join("sessions.json"))?),
             });
             Ok(())
         })
@@ -164,7 +213,10 @@ pub fn run() {
             ack,
             respond,
             close,
-            forget_host
+            forget_host,
+            list_profiles,
+            save_profile,
+            delete_profile
         ])
         .run(tauri::generate_context!())
         .expect("failed to start FShell");
