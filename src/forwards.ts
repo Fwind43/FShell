@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { $, button } from "./dom";
+import { refresh } from "./sidebar";
 
 interface Forward {
   id: number;
@@ -16,9 +17,11 @@ const list = $("forwards-list");
 const note = $("forwards-note");
 const toggle = $<HTMLButtonElement>("toggle-forwards");
 const target = $<HTMLFieldSetElement>("forwards-target");
+const save = $<HTMLButtonElement>("forwards-save");
 const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
 
 let id: number | undefined;
+let profile: string | undefined;
 
 function describe({ kind, bind, port, host, hostPort }: Forward): string {
   if (kind === "dynamic") return `SOCKS5 on ${bind}:${port}`;
@@ -43,6 +46,7 @@ async function run(command: string, args: Record<string, unknown>): Promise<bool
 async function load(): Promise<void> {
   const session = id;
   note.textContent = "";
+  save.textContent = "Save with session";
   try {
     const items = await invoke<Forward[]>("list_forwards", { id: session });
     if (id !== session) return;
@@ -66,9 +70,11 @@ async function load(): Promise<void> {
 }
 
 /** Points the dialog at a connected SSH session, or at nothing. */
-export function followForwards(next: number | undefined): void {
+export function followForwards(next: number | undefined, saved?: string): void {
   if (next === id) return;
   id = next;
+  profile = saved;
+  save.hidden = profile === undefined;
   toggle.disabled = id === undefined;
   box.close();
   list.replaceChildren();
@@ -82,6 +88,14 @@ toggle.onclick = () => {
   if (id === undefined) return;
   box.showModal();
   void load();
+};
+save.onclick = async () => {
+  save.disabled = true;
+  if (await run("save_forwards", { profile })) {
+    save.textContent = "Saved";
+    void refresh();
+  }
+  save.disabled = false;
 };
 $("forwards-close").onclick = () => box.close();
 form.onsubmit = async (e) => {

@@ -125,6 +125,7 @@ fn open_ssh(
     let shell = session.clone();
     let work = async move {
         if let Some(profile) = profile {
+            options.forwards = profiles.forwards(&profile);
             let to = options.clone();
             // A locked credential store must not block the login: the user is asked instead.
             match blocking(move || profiles.password(&profile, &to)).await {
@@ -249,6 +250,15 @@ async fn remove_forward(app: State<'_, App>, id: u32, forward: u32) -> Result<()
     forward::remove(&session, forward).await.map_err(text)
 }
 
+/// Makes the forwards open right now the ones this saved session starts with.
+#[tauri::command]
+async fn save_forwards(app: State<'_, App>, id: u32, profile: String) -> Result<(), String> {
+    let session = app.get(id).ok_or("The session is closed.")?;
+    let open = session.forwards.lock().specs();
+    let profiles = app.profiles.clone();
+    blocking(move || profiles.set_forwards(&profile, open)).await
+}
+
 #[tauri::command]
 fn list_forwards(app: State<'_, App>, id: u32) -> Vec<forward::Listed> {
     app.get(id).map_or_else(Vec::new, |s| s.forwards.lock().list())
@@ -334,6 +344,7 @@ pub fn run() {
             add_forward,
             remove_forward,
             list_forwards,
+            save_forwards,
             open_ssh,
             open_serial,
             list_serial_ports,

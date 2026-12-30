@@ -295,7 +295,7 @@ export class Tab {
     if (active !== this) return;
     const ssh = target.kind === "ssh" && connected ? session?.id : undefined;
     follow(ssh);
-    followForwards(ssh);
+    followForwards(ssh, target.kind === "ssh" ? target.profile : undefined);
   }
 
   private rename(): void {

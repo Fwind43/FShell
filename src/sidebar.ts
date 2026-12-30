@@ -14,6 +14,7 @@ interface Profile {
   x11: boolean;
   hasPassword: boolean;
   serial: SerialOptions | null;
+  forwards: unknown[];
 }
 
 const list = $("profiles");
@@ -24,6 +25,8 @@ const field = (name: string) => form.elements.namedItem(name) as HTMLInputElemen
 const folded = new Set<string>();
 let profiles: Profile[] = [];
 let editing: Profile | undefined;
+/** What the editor was filled from, also when that makes a copy. */
+let source: Profile | undefined;
 
 const address = ({ serial, user, host, port }: Profile) =>
   serial ? `${serial.path} ${serial.baud}` : `${user}@${host}:${port}`;
@@ -110,6 +113,7 @@ async function remove(profile: Profile): Promise<void> {
 function edit(profile?: Profile, copy = false): void {
   form.reset();
   editing = copy ? undefined : profile;
+  source = profile;
   $("editor-error").textContent = "";
   $("editor-title").textContent = editing ? "Edit session" : "New session";
   if (profile) {
@@ -170,6 +174,7 @@ form.onsubmit = async (e) => {
     x11: !serial && field("x11").checked,
     hasPassword: false,
     serial,
+    forwards: source?.forwards ?? [],
   };
   const password = serial || field("forget").checked ? "" : field("password").value || null;
   try {

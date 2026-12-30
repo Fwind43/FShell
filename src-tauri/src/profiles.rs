@@ -2,9 +2,10 @@
 
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::forward::Forward;
 use crate::serial::SerialOptions;
 use crate::ssh::SshOptions;
 use crate::store::JsonFile;
@@ -30,6 +31,9 @@ pub struct Profile {
     /// Set for serial sessions, which leave the SSH fields empty.
     #[serde(default)]
     pub serial: Option<SerialOptions>,
+    /// Opened on every connection. Once saved, only `set_forwards` changes them.
+    #[serde(default)]
+    pub forwards: Vec<Forward>,
 }
 
 pub struct Profiles(JsonFile<Vec<Profile>>);
@@ -71,11 +75,33 @@ impl Profiles {
                 true
             }
         };
+        // A new session keeps what it was sent with, so a duplicate has them too.
+        if self.0.read(|all| all.iter().any(|p| p.id == profile.id)) {
+            profile.forwards = self.forwards(&profile.id);
+        }
         self.0
             .update(|all| match all.iter_mut().find(|p| p.id == profile.id) {
                 Some(old) => *old = profile,
                 None => all.push(profile),
             })
+    }
+
+    pub fn forwards(&self, id: &str) -> Vec<Forward> {
+        self.0.read(|all| {
+            let found = all.iter().find(|p| p.id == id);
+            found.map(|p| p.forwards.clone()).unwrap_or_default()
+        })
+    }
+
+    pub fn set_forwards(&self, id: &str, forwards: Vec<Forward>) -> Result<()> {
+        if !self.0.read(|all| all.iter().any(|p| p.id == id)) {
+            bail!("This session is no longer saved.");
+        }
+        self.0.update(|all| {
+            if let Some(profile) = all.iter_mut().find(|p| p.id == id) {
+                profile.forwards = forwards;
+            }
+        })
     }
 
     pub fn delete(&self, id: &str) -> Result<()> {
@@ -126,7 +152,30 @@ mod tests {
             x11: false,
             has_password: false,
             serial: None,
+            forwards: Vec::new(),
         }
+    }
+
+    #[test]
+    fn forwards_survive_an_edit_and_a_reload() {
+        let dir = std::env::temp_dir().join(format!("fshell-kept-{}", std::process::id()));
+        let path = dir.join("sessions.json");
+        let store = Profiles::load(path.clone()).unwrap();
+        store.0.update(|all| all.push(profile("a", "one"))).unwrap();
+        let kept = vec![Forward {
+            kind: crate::forward::Kind::Local,
+            bind: "127.0.0.1".into(),
+            port: 8080,
+            host: "db".into(),
+            host_port: 5432,
+        }];
+        store.set_forwards("a", kept.clone()).unwrap();
+        assert!(store.set_forwards("gone", Vec::new()).is_err());
+        store.save(profile("a", "two"), None).unwrap();
+        let reloaded = Profiles::load(path).unwrap();
+        assert_eq!(reloaded.list()[0].host, "two");
+        assert_eq!(reloaded.forwards("a"), kept);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -163,6 +212,7 @@ mod tests {
             password: None,
             key_path: None,
             x11: false,
+            forwards: Vec::new(),
         };
         assert!(store.holds_password_for("a", &to));
         assert!(!store.holds_password_for("b", &to));

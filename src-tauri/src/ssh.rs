@@ -14,6 +14,7 @@ use serde::Deserialize;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
+use crate::forward::{self, Forward};
 use crate::hostkeys::{HostKeys, Trust};
 use crate::session::{enqueue, Cmd, DataSink, Event, PromptField, Session, QUEUE};
 use crate::x11::{self, X11};
@@ -31,6 +32,9 @@ pub struct SshOptions {
     pub key_path: Option<String>,
     #[serde(default)]
     pub x11: bool,
+    /// Filled in from the saved session, never by the page.
+    #[serde(skip)]
+    pub forwards: Vec<Forward>,
 }
 
 pub struct Client {
@@ -338,6 +342,21 @@ pub async fn run(
         let _ = tx.send(text.into()).await;
     }
 
+    // A weak sender, so a server slow to answer cannot hold the session open.
+    let notes = tx.downgrade();
+    let owner = session.clone();
+    let forwards = opts.forwards;
+    let opening = tokio::spawn(async move {
+        for spec in forwards {
+            let from = format!("{}:{}", spec.bind, spec.port);
+            if let Err(e) = forward::add(&owner, spec).await {
+                let Some(tx) = notes.upgrade() else { return };
+                let text = format!("Port forward {from} is off. {e:#}\r\n");
+                let _ = tx.send(text.into()).await;
+            }
+        }
+    });
+
     // Reading and writing are separate so Ctrl+C still works during a flood.
     let reader = tokio::spawn(async move {
         let mut code = None;
@@ -372,6 +391,7 @@ pub async fn run(
 
     session.pump(rx, out).await;
     writer.abort();
+    opening.abort();
     let lost = handle.is_closed();
     session.ssh.lock().take();
     session.forwards.lock().clear();

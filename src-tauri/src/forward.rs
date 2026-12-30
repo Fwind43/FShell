@@ -18,7 +18,7 @@ use crate::ssh::Client;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
     Local,
@@ -26,7 +26,7 @@ pub enum Kind {
     Dynamic,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Forward {
     pub kind: Kind,
@@ -66,6 +66,10 @@ impl Forwards {
             spec: active.spec.clone(),
         };
         self.open.iter().map(listed).collect()
+    }
+
+    pub fn specs(&self) -> Vec<Forward> {
+        self.open.values().map(|a| a.spec.clone()).collect()
     }
 
     pub fn clear(&mut self) {
