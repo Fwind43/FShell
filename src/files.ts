@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { basename } from "@tauri-apps/api/path";
+import { basename, join as joinLocal } from "@tauri-apps/api/path";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as pick, save } from "@tauri-apps/plugin-dialog";
 import { $, ask, menu } from "./dom";
@@ -82,11 +82,17 @@ async function remove({ name, dir, link }: Entry): Promise<void> {
   }
 }
 
-async function download(name: string): Promise<void> {
+async function download({ name, dir }: Entry): Promise<void> {
   const from = id;
   const remote = join(name);
+  const safe = name.replace(/[<>:"\\|?*]/g, "_");
+  if (dir) {
+    const parent = await pick({ directory: true, title: `Download ${name} into` });
+    if (parent && from !== undefined) await transfer(from, false, await joinLocal(parent, safe), remote, false);
+    return;
+  }
   // The system dialog already asks before it replaces a file.
-  const local = await save({ defaultPath: name.replace(/[<>:"\\|?*]/g, "_") });
+  const local = await save({ defaultPath: safe });
   if (local && from !== undefined) await transfer(from, false, local, remote, true);
 }
 
@@ -115,7 +121,7 @@ function row(entry: Entry): HTMLButtonElement {
     el.append(bytes);
   }
   const actions = (x: number, y: number) => menu(x, y, [
-    ...(entry.dir ? [] : [["Download", () => void download(entry.name)] as [string, () => void]]),
+    ["Download", () => void download(entry)],
     ["Rename", () => void rename(entry.name)],
     ["Delete", () => void remove(entry)],
   ]);
@@ -162,12 +168,14 @@ export function toggleFiles(): void {
 toggle.onclick = toggleFiles;
 $("files-refresh").onclick = () => void open(path);
 $("files-up").onclick = () => void open(path.replace(/\/[^/]*\/?$/, "") || "/");
-$("files-upload").onclick = async () => {
+async function pickUpload(directory: boolean): Promise<void> {
   const from = id;
   const where = path;
-  const files = await pick({ multiple: true });
-  if (files && id === from && path === where) await upload(files);
-};
+  const chosen = await pick({ multiple: true, directory });
+  if (chosen && id === from && path === where) await upload(chosen);
+}
+$("files-upload").onclick = () => void pickUpload(false);
+$("files-upload-folder").onclick = () => void pickUpload(true);
 void getCurrentWebview().onDragDropEvent(({ payload }) => {
   let inside = false;
   if (payload.type !== "leave" && !panel.hidden && !document.querySelector("dialog[open]")) {

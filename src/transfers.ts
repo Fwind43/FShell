@@ -9,7 +9,7 @@ export function size(bytes: number): string {
   return `${unit && bytes < 10 ? bytes.toFixed(1) : Math.round(bytes)} ${["B", "KB", "MB", "GB", "TB"][unit]}`;
 }
 
-/** Copies one file and shows its progress. An upload asks before it replaces anything. */
+/** Copies a file or a folder and shows its progress. Unless told to overwrite, it asks first. */
 export async function transfer(
   id: number, upload: boolean, local: string, remote: string, overwrite: boolean,
 ): Promise<void> {
@@ -42,24 +42,30 @@ export async function transfer(
   };
 
   let failure = "";
+  let missed: string[] = [];
   try {
-    await invoke("transfer", { id, transfer: number, upload, local, remote, overwrite, progress });
+    missed = await invoke<string[]>("transfer", { id, transfer: number, upload, local, remote, overwrite, progress });
   } catch (error) {
     failure = String(error);
   }
   // A late report must not hide the outcome.
   progress.onmessage = () => {};
   if (failure === "Cancelled.") return row.remove();
-  if (upload && !overwrite && failure.endsWith("already exists.")) {
+  if (!overwrite && failure.endsWith("already exists.")) {
     row.remove();
-    const replace = await ask(`${remote} already exists. Replace it?`, "Replace");
+    const folder = failure.startsWith("The folder ");
+    const replace = folder
+      ? await ask(`${failure} Merge into it and replace files with the same name?`, "Merge")
+      : await ask(`${remote} already exists. Replace it?`, "Replace");
     return replace === undefined ? undefined : transfer(id, upload, local, remote, true);
   }
   bar.remove();
-  state.textContent = failure || "Done";
-  row.classList.toggle("error", failure !== "");
+  state.textContent = failure || (missed.length ? `Done, ${missed.length} not copied` : "Done");
+  // The full list could be huge.
+  state.title = missed.slice(0, 30).join("\n") + (missed.length > 30 ? `\nand ${missed.length - 30} more` : "");
+  row.classList.toggle("error", failure !== "" || missed.length > 0);
   stop.textContent = "Dismiss";
   stop.disabled = false;
   stop.onclick = () => row.remove();
-  if (!failure) setTimeout(() => row.remove(), 4000);
+  if (!failure && !missed.length) setTimeout(() => row.remove(), 4000);
 }

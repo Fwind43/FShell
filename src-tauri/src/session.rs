@@ -256,7 +256,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(200)).await;
         let sent = |g: &Mutex<Vec<Vec<u8>>>| g.lock().iter().map(Vec::len).sum::<usize>();
         let stalled = sent(&got);
-        assert!(stalled >= HIGH_WATER && stalled < HIGH_WATER + 2 * MAX_BATCH);
+        assert!((HIGH_WATER..HIGH_WATER + 2 * MAX_BATCH).contains(&stalled));
 
         while !worker.is_finished() {
             session.flow.ack(MAX_BATCH);

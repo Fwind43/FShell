@@ -1,17 +1,23 @@
 //! Remote files over the SSH connection a terminal already has.
 
+use std::collections::HashSet;
 use std::ffi::OsString;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
+use futures_util::{stream, StreamExt};
+use parking_lot::Mutex;
 use russh::ChannelMsg;
 use russh_sftp::client::error::Error;
 use russh_sftp::client::{Config, SftpSession};
 use russh_sftp::protocol::FileAttributes;
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 
 use crate::session::Session;
@@ -19,6 +25,8 @@ use crate::session::Session;
 const CHUNK: usize = 256 * 1024;
 const REPORT_EVERY: Duration = Duration::from_millis(100);
 const PART: &str = ".fshell-part";
+/// How many files or folders of a tree are worked on at once.
+const PARALLEL: usize = 8;
 
 #[derive(Serialize)]
 pub struct Entry {
@@ -294,9 +302,349 @@ pub async fn upload(
     }
 }
 
+/// What copying a folder involves, found before anything is written.
+struct Tree<D> {
+    /// Folders to create, parents before children.
+    levels: Vec<Vec<D>>,
+    files: Vec<Item>,
+    /// What cannot be copied, and why.
+    skipped: Vec<String>,
+}
+
+struct Item {
+    remote: String,
+    local: PathBuf,
+    size: u64,
+}
+
+fn remote_join(dir: &str, name: &str) -> String {
+    format!("{}/{name}", dir.trim_end_matches('/'))
+}
+
+/// The local name for a remote file. The server chooses remote names, so one
+/// must never lead out of the destination folder.
+fn local_name(raw: &str, windows: bool) -> Option<String> {
+    if raw.is_empty() || raw == "." || raw == ".." || raw.contains(['/', '\0']) {
+        return None;
+    }
+    if !windows {
+        return Some(raw.to_owned());
+    }
+    let mut name: String = raw
+        .chars()
+        .map(|c| if c.is_control() || "<>:\"\\|?*".contains(c) { '_' } else { c })
+        .collect();
+    let kept = name.trim_end_matches(['.', ' ']).len();
+    let tail = name.len() - kept;
+    name.truncate(kept);
+    name.push_str(&"_".repeat(tail));
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let numbered = stem.len() == 4
+        && (stem.starts_with("COM") || stem.starts_with("LPT"))
+        && stem.ends_with(|c: char| c.is_ascii_digit());
+    if numbered || ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) {
+        name.insert(0, '_');
+    }
+    Some(name)
+}
+
+async fn remote_tree(sftp: &SftpSession, remote: &str, local: &Path) -> Result<Tree<PathBuf>> {
+    let mut tree = Tree { levels: vec![vec![local.to_owned()]], files: Vec::new(), skipped: Vec::new() };
+    let mut taken = HashSet::new();
+    let mut level = vec![(remote.to_owned(), local.to_owned())];
+    let mut top = true;
+    while !level.is_empty() {
+        let listed: Vec<_> = stream::iter(std::mem::take(&mut level))
+            .map(|(from, to)| async move {
+                let items = sftp.read_dir(from.as_str()).await;
+                (from, to, items)
+            })
+            .buffered(PARALLEL)
+            .collect()
+            .await;
+        let mut dirs = Vec::new();
+        for (from, to, items) in listed {
+            let items = match items {
+                Ok(items) => items,
+                Err(error) if top => return Err(error.into()),
+                Err(error) => {
+                    tree.skipped.push(format!("{from}: {error}"));
+                    continue;
+                }
+            };
+            for item in items {
+                let raw = item.file_name();
+                if raw.as_bytes() == b"." || raw.as_bytes() == b".." {
+                    continue;
+                }
+                let shown = remote_join(&from, &raw.to_string_lossy());
+                let Some(name) = raw.to_str().ok().and_then(|raw| local_name(raw, cfg!(windows))) else {
+                    tree.skipped.push(format!("{shown}: the name cannot be used here"));
+                    continue;
+                };
+                let target = to.join(name);
+                let mut meta = item.metadata();
+                if meta.is_symlink() {
+                    match sftp.metadata(shown.as_str()).await {
+                        Ok(found) if !found.is_dir() => meta = found,
+                        // Following folder links could loop forever.
+                        Ok(_) => {
+                            tree.skipped.push(format!("{shown}: link to a folder"));
+                            continue;
+                        }
+                        Err(error) => {
+                            tree.skipped.push(format!("{shown}: {error}"));
+                            continue;
+                        }
+                    }
+                }
+                // Opening a pipe or a device could block forever.
+                if !meta.is_dir() && !meta.file_type().is_file() {
+                    tree.skipped.push(format!("{shown}: not a regular file"));
+                    continue;
+                }
+                // Two remote names can be one local name, such as "A" and "a".
+                let key = target.to_string_lossy().into_owned();
+                let key = if cfg!(any(windows, target_os = "macos")) { key.to_lowercase() } else { key };
+                if !taken.insert(key) {
+                    tree.skipped.push(format!("{shown}: another file has the same name here"));
+                    continue;
+                }
+                if meta.is_dir() {
+                    dirs.push(target.clone());
+                    level.push((shown, target));
+                } else {
+                    tree.files.push(Item { remote: shown, local: target, size: meta.size.unwrap_or(0) });
+                }
+            }
+        }
+        tree.levels.push(dirs);
+        top = false;
+    }
+    Ok(tree)
+}
+
+fn local_tree(local: &Path, remote: &str) -> Result<Tree<String>> {
+    let mut tree = Tree { levels: vec![vec![remote.to_owned()]], files: Vec::new(), skipped: Vec::new() };
+    let mut level = vec![(local.to_owned(), remote.to_owned())];
+    let mut top = true;
+    while !level.is_empty() {
+        let mut dirs = Vec::new();
+        for (from, to) in std::mem::take(&mut level) {
+            let items = match std::fs::read_dir(&from).and_then(|items| items.collect::<std::io::Result<Vec<_>>>()) {
+                Ok(items) => items,
+                Err(error) if top => return Err(error.into()),
+                Err(error) => {
+                    tree.skipped.push(format!("{}: {error}", from.display()));
+                    continue;
+                }
+            };
+            for item in items {
+                let path = item.path();
+                let name = item.file_name();
+                let Some(name) = name.to_str() else {
+                    tree.skipped.push(format!("{}: the name is not valid Unicode", path.display()));
+                    continue;
+                };
+                let target = remote_join(&to, name);
+                let found = item.file_type().and_then(|kind| Ok((kind.is_symlink(), std::fs::metadata(&path)?)));
+                match found {
+                    Err(error) => tree.skipped.push(format!("{}: {error}", path.display())),
+                    // Following folder links could loop forever.
+                    Ok((true, meta)) if meta.is_dir() => {
+                        tree.skipped.push(format!("{}: link to a folder", path.display()));
+                    }
+                    Ok((_, meta)) if meta.is_dir() => {
+                        dirs.push(target.clone());
+                        level.push((path, target));
+                    }
+                    Ok((_, meta)) if meta.is_file() => {
+                        tree.files.push(Item { remote: target, local: path, size: meta.len() });
+                    }
+                    Ok(_) => tree.skipped.push(format!("{}: not a regular file", path.display())),
+                }
+            }
+        }
+        tree.levels.push(dirs);
+        top = false;
+    }
+    Ok(tree)
+}
+
+/// Copies the files of a tree. One that fails is noted and the rest go on.
+async fn copy_files(
+    sftp: &SftpSession,
+    files: Vec<Item>,
+    up: bool,
+    overwrite: bool,
+    cancel: impl Future<Output = ()>,
+    progress: &(impl Fn(u64, u64) + Sync),
+) -> Result<Vec<String>> {
+    let total = files.iter().map(|file| file.size).sum();
+    let sum = AtomicU64::new(0);
+    let reported = Mutex::new(Instant::now());
+    let (stop, stopped) = watch::channel(false);
+    let (sum, reported, stopped) = (&sum, &reported, &stopped);
+    progress(0, total);
+    let jobs = stream::iter(files)
+        .map(|file| async move {
+            if *stopped.borrow() {
+                return None;
+            }
+            let mut stopped = stopped.clone();
+            let cancel = async move {
+                let _ = stopped.wait_for(|stop| *stop).await;
+            };
+            let last = AtomicU64::new(0);
+            let report = |done: u64, _: u64| {
+                let all = sum.fetch_add(done - last.swap(done, Ordering::Relaxed), Ordering::Relaxed);
+                let mut reported = reported.lock();
+                if reported.elapsed() >= REPORT_EVERY {
+                    *reported = Instant::now();
+                    progress(all, total);
+                }
+            };
+            let result = if up {
+                upload(sftp, &file.local, &file.remote, overwrite, cancel, report).await
+            } else {
+                download(sftp, &file.remote, &file.local, overwrite, cancel, report).await
+            };
+            result.err().map(|error| format!("{}: {error:#}", file.remote))
+        })
+        .buffer_unordered(PARALLEL);
+    tokio::pin!(jobs, cancel);
+    let mut cancelled = false;
+    let mut failed = Vec::new();
+    loop {
+        tokio::select! {
+            _ = &mut cancel, if !cancelled => {
+                // Files under way still have to remove their partial copies.
+                cancelled = true;
+                stop.send_replace(true);
+            }
+            next = jobs.next() => match next {
+                Some(failure) => failed.extend(failure),
+                None => break,
+            }
+        }
+    }
+    if cancelled {
+        bail!("Cancelled.");
+    }
+    progress(sum.load(Ordering::Relaxed), total);
+    Ok(failed)
+}
+
+/// Downloads a folder. With `overwrite` it merges into one that is already there.
+/// Returns what could not be copied.
+pub async fn download_dir(
+    sftp: &SftpSession,
+    remote: &str,
+    local: &Path,
+    overwrite: bool,
+    cancel: impl Future<Output = ()>,
+    progress: impl Fn(u64, u64) + Sync,
+) -> Result<Vec<String>> {
+    tokio::pin!(cancel);
+    let prepare = async {
+        if !overwrite && tokio::fs::try_exists(local).await? {
+            bail!("The folder {} already exists.", local.display());
+        }
+        let tree = remote_tree(sftp, remote, local).await?;
+        for dir in tree.levels.iter().flatten() {
+            tokio::fs::create_dir_all(dir)
+                .await
+                .with_context(|| format!("Cannot create {}", dir.display()))?;
+        }
+        Ok(tree)
+    };
+    let tree = tokio::select! {
+        tree = prepare => tree?,
+        _ = &mut cancel => bail!("Cancelled."),
+    };
+    let mut skipped = tree.skipped;
+    skipped.extend(copy_files(sftp, tree.files, false, overwrite, cancel, &progress).await?);
+    Ok(skipped)
+}
+
+/// Uploads a folder, with the same rules as `download_dir`.
+pub async fn upload_dir(
+    sftp: &SftpSession,
+    local: &Path,
+    remote: &str,
+    overwrite: bool,
+    cancel: impl Future<Output = ()>,
+    progress: impl Fn(u64, u64) + Sync,
+) -> Result<Vec<String>> {
+    tokio::pin!(cancel);
+    let prepare = async {
+        if !overwrite && sftp.symlink_metadata(remote).await.is_ok() {
+            bail!("The folder {remote} already exists.");
+        }
+        let (from, to) = (local.to_owned(), remote.to_owned());
+        let mut tree = tokio::task::spawn_blocking(move || local_tree(&from, &to)).await??;
+        for level in std::mem::take(&mut tree.levels) {
+            let made: Vec<Result<()>> = stream::iter(level)
+                .map(|dir| async move {
+                    let Err(error) = sftp.create_dir(dir.as_str()).await else {
+                        return Ok(());
+                    };
+                    // When merging, the folder may well be there.
+                    match sftp.metadata(dir.as_str()).await {
+                        Ok(meta) if meta.is_dir() => Ok(()),
+                        _ => Err(anyhow!("Cannot create {dir}: {error}")),
+                    }
+                })
+                .buffer_unordered(PARALLEL)
+                .collect()
+                .await;
+            made.into_iter().collect::<Result<()>>()?;
+        }
+        Ok(tree)
+    };
+    let tree = tokio::select! {
+        tree = prepare => tree?,
+        _ = &mut cancel => bail!("Cancelled."),
+    };
+    let mut skipped = tree.skipped;
+    skipped.extend(copy_files(sftp, tree.files, true, overwrite, cancel, &progress).await?);
+    Ok(skipped)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_names_stay_inside_the_destination() {
+        for bad in ["", ".", "..", "../x", "/etc/passwd", "a/b", "a\0b"] {
+            assert_eq!(local_name(bad, true), None);
+            assert_eq!(local_name(bad, false), None);
+        }
+        assert_eq!(local_name(r"..\..\evil", true).unwrap(), ".._.._evil");
+        assert_eq!(local_name("C:x", true).unwrap(), "C_x");
+        assert_eq!(local_name("nul.txt", true).unwrap(), "_nul.txt");
+        assert_eq!(local_name("com1", true).unwrap(), "_com1");
+        assert_eq!(local_name("end. .", true).unwrap(), "end___");
+        assert_eq!(local_name("a:b", false).unwrap(), "a:b");
+        assert_eq!(local_name("中 文.txt", true).unwrap(), "中 文.txt");
+    }
+
+    #[test]
+    fn local_tree_lists_parents_first_and_keeps_empty_folders() {
+        let root = std::env::temp_dir().join(format!("fshell-tree-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("a/b")).unwrap();
+        std::fs::create_dir_all(root.join("empty")).unwrap();
+        std::fs::write(root.join("a/b/f"), b"123").unwrap();
+        let tree = local_tree(&root, "/r/");
+        std::fs::remove_dir_all(&root).unwrap();
+        let mut tree = tree.unwrap();
+        tree.levels[1].sort();
+        assert_eq!(tree.levels[1], ["/r/a", "/r/empty"]);
+        assert_eq!(tree.levels[2], ["/r/a/b"]);
+        assert_eq!((tree.files[0].remote.as_str(), tree.files[0].size), ("/r/a/b/f", 3));
+        assert!(tree.skipped.is_empty());
+    }
 
     #[test]
     fn part_file_stays_beside_its_target() {

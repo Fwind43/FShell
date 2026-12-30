@@ -280,7 +280,7 @@ async fn transfer(
     remote: String,
     overwrite: bool,
     progress: Channel<(u64, u64)>,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.transfers.lock().insert(transfer, tx);
     let cancel = async {
@@ -289,15 +289,23 @@ async fn transfer(
     let report = |done, total| {
         let _ = progress.send((done, total));
     };
-    let result = match files(&app, id).await {
-        Ok(sftp) if upload => sftp::upload(&sftp, &local, &remote, overwrite, cancel, report)
-            .await
-            .map_err(text),
-        Ok(sftp) => sftp::download(&sftp, &remote, &local, overwrite, cancel, report)
-            .await
-            .map_err(text),
-        Err(e) => Err(e),
+    let work = async {
+        let sftp = files(&app, id).await?;
+        // The caller names a path. Whether it is a folder is decided here.
+        let folder = if upload {
+            tokio::fs::metadata(&local).await.map_err(text)?.is_dir()
+        } else {
+            sftp.metadata(remote.as_str()).await.map_err(text)?.is_dir()
+        };
+        match (upload, folder) {
+            (true, true) => sftp::upload_dir(&sftp, &local, &remote, overwrite, cancel, report).await,
+            (false, true) => sftp::download_dir(&sftp, &remote, &local, overwrite, cancel, report).await,
+            (true, false) => sftp::upload(&sftp, &local, &remote, overwrite, cancel, report).await.map(|()| Vec::new()),
+            (false, false) => sftp::download(&sftp, &remote, &local, overwrite, cancel, report).await.map(|()| Vec::new()),
+        }
+        .map_err(text)
     };
+    let result = work.await;
     app.transfers.lock().remove(&transfer);
     result
 }
