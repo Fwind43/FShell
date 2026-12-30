@@ -29,3 +29,9 @@ tokio = { version = "1.55.1", features = ["rt-multi-thread", "macros", "sync", "
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+# Panics keep unwinding so that one failed session cannot take down the others.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true

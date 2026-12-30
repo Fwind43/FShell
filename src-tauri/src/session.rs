@@ -17,6 +17,21 @@ const MAX_BATCH: usize = 256 * 1024;
 const COALESCE: Duration = Duration::from_millis(8);
 /// Chunks buffered between the transport and the pump.
 pub const QUEUE: usize = 64;
+/// Largest queued chunk, so a full queue holds at most 1 MiB.
+const CHUNK: usize = 16 * 1024;
+
+/// Queues output in bounded chunks. russh merges unread data into messages of
+/// up to a whole window, which would let the queue hold far more than intended
+/// and keep the screen scrolling long after Ctrl+C. Returns false once closed.
+pub async fn enqueue(tx: &mpsc::Sender<Bytes>, mut data: Bytes) -> bool {
+    while !data.is_empty() {
+        let chunk = data.split_to(data.len().min(CHUNK));
+        if tx.send(chunk).await.is_err() {
+            return false;
+        }
+    }
+    true
+}
 
 pub type DataSink = Arc<dyn Fn(Vec<u8>) + Send + Sync>;
 pub type EventSink = Arc<dyn Fn(Event) + Send + Sync>;
@@ -181,6 +196,24 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn queue_is_bounded_in_bytes() {
+        let (tx, mut rx) = mpsc::channel(QUEUE);
+        let data: Vec<u8> = (0..4 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
+        let input = Bytes::from(data.clone());
+        let sender = tokio::spawn(async move { enqueue(&tx, input).await });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!sender.is_finished());
+        assert_eq!(rx.len(), QUEUE);
+        let mut got = Vec::new();
+        while let Some(chunk) = rx.recv().await {
+            assert!(chunk.len() <= CHUNK);
+            got.extend_from_slice(&chunk);
+        }
+        assert!(sender.await.unwrap());
+        assert!(got == data);
+    }
 
     fn collector() -> (DataSink, Arc<Mutex<Vec<Vec<u8>>>>) {
         let got = Arc::new(Mutex::new(Vec::new()));

@@ -15,7 +15,7 @@ use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
 use crate::hostkeys::{HostKeys, Trust};
-use crate::session::{Cmd, DataSink, Event, PromptField, Session, QUEUE};
+use crate::session::{enqueue, Cmd, DataSink, Event, PromptField, Session, QUEUE};
 use crate::x11::{self, X11};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -344,7 +344,7 @@ pub async fn run(
         while let Some(msg) = read.wait().await {
             match msg {
                 ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
-                    if tx.send(data).await.is_err() {
+                    if !enqueue(&tx, data).await {
                         break;
                     }
                 }
