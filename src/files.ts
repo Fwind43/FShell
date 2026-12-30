@@ -3,6 +3,7 @@ import { basename, join as joinLocal } from "@tauri-apps/api/path";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as pick, save } from "@tauri-apps/plugin-dialog";
 import { $, ask, menu } from "./dom";
+import { icon } from "./icons";
 import { size, transfer } from "./transfers";
 
 interface Entry {
@@ -37,6 +38,7 @@ async function open(target: string): Promise<void> {
   const from = id;
   const mine = ++turn;
   if (!path) say("Loading files");
+  panel.setAttribute("aria-busy", "true");
   try {
     const found = await invoke<{ path: string; entries: Entry[] }>("list_files", { id: from, path: target });
     // Another folder or session was chosen while this one loaded.
@@ -50,6 +52,7 @@ async function open(target: string): Promise<void> {
     if (mine !== turn) return;
     say(String(error), true);
   }
+  panel.removeAttribute("aria-busy");
   pathBox.value = path;
 }
 
@@ -120,6 +123,8 @@ function row(entry: Entry): HTMLButtonElement {
     bytes.textContent = size(entry.size);
     el.append(bytes);
   }
+  // Placed first by the style sheet.
+  el.append(icon(entry.dir ? "folder" : "file"));
   const actions = (x: number, y: number) => menu(x, y, [
     ["Download", () => void download(entry)],
     ["Rename", () => void rename(entry.name)],
@@ -150,6 +155,7 @@ function show(): void {
 export function follow(next: number | undefined): void {
   if (next === id) return;
   id = next;
+  panel.removeAttribute("aria-busy");
   path = "";
   turn++;
   pathBox.value = "";

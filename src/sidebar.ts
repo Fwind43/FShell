@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { $, button, menu } from "./dom";
-import { Tab } from "./panes";
+import { icon } from "./icons";
+import { openPanes, Tab } from "./panes";
 import type { SerialOptions } from "./session";
 
 interface Profile {
@@ -36,11 +37,29 @@ function connect({ id, name, host, port, user, keyPath, x11, serial }: Profile):
   new Tab({ kind: "ssh", options: { host, port, user, keyPath: keyPath ?? undefined, x11 }, profile: id }, name);
 }
 
-function note(text: string): void {
+export const savedSessions = () =>
+  profiles.map((profile) => ({ name: `Connect to ${profile.name}`, detail: address(profile), run: () => connect(profile) }));
+export const newSession = () => edit();
+
+function note(text: string, ...actions: HTMLElement[]): void {
   const p = document.createElement("p");
   p.textContent = text;
-  list.replaceChildren(p);
+  list.replaceChildren(p, ...actions);
 }
+
+/** Marks the rows whose session is connected in some pane. */
+function mark(): void {
+  const live = openPanes().filter((pane) => pane.state === "connected").map((pane) => pane.target);
+  for (const profile of profiles) {
+    const el = list.querySelector<HTMLElement>(`.profile[data-id="${CSS.escape(profile.id)}"]`);
+    if (!el) continue;
+    const on = live.some((target) =>
+      target.kind === "ssh" ? target.profile === profile.id : target.kind === "serial" && target.options.path === profile.serial?.path);
+    el.classList.toggle("live", on);
+    (el.firstElementChild as HTMLElement).title = address(profile) + (on ? "\nConnected" : "");
+  }
+}
+document.addEventListener("sessions", mark);
 
 export async function refresh(): Promise<void> {
   try {
@@ -59,10 +78,19 @@ function render(): void {
       return words.every((word) => text.includes(word));
     })
     .sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name, undefined, { numeric: true }));
-  if (!shown.length) return note(profiles.length ? "No matching sessions." : "No saved sessions. Press New to add one.");
+  if (!profiles.length) return note("No saved sessions yet.", button("New session", () => edit()));
+  if (!shown.length) {
+    const clear = button("Clear search", () => {
+      filter.value = "";
+      render();
+      filter.focus();
+    });
+    return note("No matching sessions.", clear);
+  }
   const groups = new Map<string, HTMLElement[]>();
   for (const profile of shown) groups.set(profile.group, [...(groups.get(profile.group) ?? []), row(profile)]);
   list.replaceChildren(...[...groups].flatMap(([name, rows]) => (name ? [folder(name, rows)] : rows)));
+  mark();
 }
 
 function folder(name: string, rows: HTMLElement[]): HTMLElement {
@@ -80,6 +108,10 @@ function row(profile: Profile): HTMLElement {
   el.className = "profile";
   const open = button(profile.name, () => connect(profile));
   open.title = address(profile);
+  // Drawn by the style sheet, so the button is still named after the session alone.
+  open.dataset.address = address(profile);
+  open.prepend(icon(profile.serial ? "serial" : "server"));
+  el.dataset.id = profile.id;
   const actions = (x: number, y: number) =>
     menu(x, y, [
       ["Connect", () => connect(profile)],

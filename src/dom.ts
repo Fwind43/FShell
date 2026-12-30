@@ -1,5 +1,17 @@
 export const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
+let pending = false;
+
+/** Tells the sidebar and the status bar, once per batch, that a session changed. */
+export function changed(): void {
+  if (pending) return;
+  pending = true;
+  queueMicrotask(() => {
+    pending = false;
+    document.dispatchEvent(new Event("sessions"));
+  });
+}
+
 export function button(text: string, onClick?: () => void): HTMLButtonElement {
   const el = document.createElement("button");
   el.type = onClick ? "button" : "submit";

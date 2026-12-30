@@ -435,6 +435,8 @@ pub async fn run(
                 let Some(tx) = notes.upgrade() else { return };
                 let text = format!("Port forward {from} is off. {e:#}\r\n");
                 let _ = tx.send(text.into()).await;
+            } else {
+                owner.emit(Event::Forwards);
             }
         }
     });

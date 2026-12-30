@@ -53,6 +53,8 @@ pub struct PromptField {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Event {
     Connected,
+    /// A saved port forward opened after the session connected.
+    Forwards,
     HostKey {
         host: String,
         port: u16,

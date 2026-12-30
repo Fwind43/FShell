@@ -3,6 +3,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type ITheme } from "@xterm/xterm";
+import { changed } from "./dom";
 
 export interface SshOptions {
   host: string;
@@ -29,6 +30,7 @@ export type Target =
 
 export type SessionEvent =
   | { type: "connected" }
+  | { type: "forwards" }
   | { type: "hostKey"; host: string; port: number; algorithm: string; fingerprint: string }
   | { type: "prompt"; title: string; instructions: string; prompts: { label: string; echo: boolean }[] }
   | { type: "exit"; message: string; code: number | null };
@@ -55,7 +57,10 @@ export class TerminalSession {
     this.term.loadAddon(this.search);
     this.term.onData((text) => this.send(encoder.encode(text)));
     this.term.onBinary((text) => this.send(Uint8Array.from(text, (c) => c.charCodeAt(0))));
-    this.term.onResize(({ cols, rows }) => void invoke("resize", { id: this.id, cols, rows }));
+    this.term.onResize(({ cols, rows }) => {
+      void invoke("resize", { id: this.id, cols, rows });
+      changed();
+    });
   }
 
   /** The element must already be in the document and visible. */

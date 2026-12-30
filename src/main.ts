@@ -1,15 +1,22 @@
 import "@xterm/xterm/css/xterm.css";
 import "./style.css";
-import { $ } from "./dom";
+import "./resize";
+import { $, button } from "./dom";
 import { toggleFiles } from "./files";
-import { activeTab, cycle, Tab } from "./panes";
-import { refresh, toggleSidebar } from "./sidebar";
+import { openFind } from "./find";
+import { drawIcons } from "./icons";
+import { showPalette } from "./palette";
+import { activate, activeTab, cycle, openTabs, Tab } from "./panes";
+import { newSession, refresh, savedSessions, toggleSidebar } from "./sidebar";
+import "./status";
 
 function parseAddress(text: string): { user: string; host: string; port: number } | undefined {
   const m = /^([^@\s]+)@(?:\[([^\]\s]+)\]|([^:\s]+))(?::(\d{1,5}))?$/.exec(text.trim());
   const port = Number(m?.[4] ?? 22);
   return m && port > 0 && port < 65536 ? { user: m[1], host: m[2] ?? m[3], port } : undefined;
 }
+
+drawIcons();
 
 const openLocal = () => void new Tab({ kind: "local" }, "Local");
 $("new-local").onclick = openLocal;
@@ -24,8 +31,17 @@ $<HTMLFormElement>("connect").onsubmit = (e) => {
     address.reportValidity();
     return;
   }
-  const keyPath = $<HTMLInputElement>("key-path").value.trim() || undefined;
-  new Tab({ kind: "ssh", options: { ...parsed, keyPath } }, `${parsed.user}@${parsed.host}`);
+  new Tab({ kind: "ssh", options: { ...parsed, keyPath: keyPath.value.trim() || undefined } }, `${parsed.user}@${parsed.host}`);
+};
+
+const keyPath = $<HTMLInputElement>("key-path");
+const keyToggle = $("toggle-key");
+keyToggle.onclick = () => {
+  keyPath.hidden = !keyPath.hidden;
+  keyToggle.setAttribute("aria-expanded", String(!keyPath.hidden));
+  // A key that is out of sight must not be used.
+  if (keyPath.hidden) keyPath.value = "";
+  (keyPath.hidden ? address : keyPath).focus();
 };
 
 function copySelection(): void {
@@ -33,22 +49,70 @@ function copySelection(): void {
   if (term?.hasSelection()) void navigator.clipboard.writeText(term.getSelection());
 }
 
-const withShift: Record<string, () => void> = {
-  KeyT: openLocal,
-  KeyW: () => {
-    const tab = activeTab();
-    tab?.closePane(tab.current);
+interface Command {
+  name: string;
+  /** Pressed together with Ctrl+Shift. */
+  code?: string;
+  when?: () => boolean;
+  run: () => void;
+}
+
+const hasTab = () => activeTab() !== undefined;
+const enabled = (id: string) => () => !$<HTMLButtonElement>(id).disabled;
+
+const commands: Command[] = [
+  { name: "New local terminal", code: "KeyT", run: openLocal },
+  { name: "New session", run: newSession },
+  { name: "Connect to an SSH address", run: () => address.focus() },
+  { name: "Find in terminal", code: "KeyF", when: hasTab, run: openFind },
+  { name: "Copy selection", code: "KeyC", when: hasTab, run: copySelection },
+  { name: "Split right", code: "KeyD", when: hasTab, run: () => activeTab()?.split("row") },
+  { name: "Split down", code: "KeyE", when: hasTab, run: () => activeTab()?.split("column") },
+  {
+    name: "Close pane",
+    code: "KeyW",
+    when: hasTab,
+    run: () => {
+      const tab = activeTab();
+      tab?.closePane(tab.current);
+    },
   },
-  KeyC: copySelection,
-  KeyD: () => activeTab()?.split("row"),
-  KeyE: () => activeTab()?.split("column"),
-  KeyB: toggleSidebar,
-  KeyO: toggleFiles,
+  { name: "Show or hide sessions", code: "KeyB", run: toggleSidebar },
+  { name: "Show or hide files", code: "KeyO", when: enabled("toggle-files"), run: toggleFiles },
+  { name: "Port forwards", when: enabled("toggle-forwards"), run: () => $("toggle-forwards").click() },
+];
+const keys = ({ code }: Command) => (code ? `Ctrl+Shift+${code.slice(3)}` : "");
+
+function openPalette(): void {
+  showPalette([
+    ...openTabs().filter((tab) => tab !== activeTab()).map((tab) => ({ name: `Go to ${tab.title}`, detail: "Open tab", run: () => activate(tab) })),
+    ...savedSessions(),
+    ...commands.filter(({ when }) => !when || when()).map((command) => ({ name: command.name, detail: keys(command), run: command.run })),
+  ]);
+}
+$("show-commands").onclick = openPalette;
+
+const withShift: Record<string, () => void> = {
+  KeyP: openPalette,
   ArrowLeft: () => activeTab()?.move(-1, 0),
   ArrowRight: () => activeTab()?.move(1, 0),
   ArrowUp: () => activeTab()?.move(0, -1),
   ArrowDown: () => activeTab()?.move(0, 1),
 };
+for (const { code, run } of commands) if (code) withShift[code] = run;
+
+$("empty-actions").append(button("Local terminal", openLocal), button("New session", newSession), button("SSH address", () => address.focus()));
+const shortcuts = commands.filter(({ code }) => code).map((command) => [command.name, keys(command)]);
+shortcuts.push(["All commands", "Ctrl+Shift+P"], ["Next tab", "Ctrl+Tab"], ["Move between panes", "Ctrl+Shift+Arrow"]);
+for (const [name, combo] of shortcuts) {
+  const row = document.createElement("div");
+  const term = document.createElement("dt");
+  const detail = document.createElement("dd");
+  term.textContent = name;
+  detail.textContent = combo;
+  row.append(term, detail);
+  $("shortcuts").append(row);
+}
 
 window.addEventListener("keydown", (e) => {
   if (!e.ctrlKey || e.altKey || document.querySelector("dialog[open]")) return;

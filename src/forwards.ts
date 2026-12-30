@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { $, button } from "./dom";
+import { $, button, changed } from "./dom";
 import { refresh } from "./sidebar";
 
 interface Forward {
@@ -22,6 +22,11 @@ const field = (name: string) => form.elements.namedItem(name) as HTMLInputElemen
 
 let id: number | undefined;
 let profile: string | undefined;
+let count = 0;
+let turn = 0;
+
+/** How many forwards the followed session has. */
+export const forwardCount = () => count;
 
 function describe({ kind, bind, port, host, hostPort }: Forward): string {
   if (kind === "dynamic") return `SOCKS5 on ${bind}:${port}`;
@@ -44,12 +49,20 @@ async function run(command: string, args: Record<string, unknown>): Promise<bool
 }
 
 async function load(): Promise<void> {
-  const session = id;
   note.textContent = "";
   save.textContent = "Save with session";
+  await fetchList();
+}
+
+/** Leaves the note alone, since it may hold an error the user is reading. */
+async function fetchList(): Promise<void> {
+  const session = id;
+  const mine = ++turn;
   try {
     const items = await invoke<Forward[]>("list_forwards", { id: session });
-    if (id !== session) return;
+    if (id !== session || mine !== turn) return;
+    count = items.length;
+    changed();
     list.replaceChildren(
       ...items.map((item) => {
         const row = document.createElement("div");
@@ -65,8 +78,13 @@ async function load(): Promise<void> {
       }),
     );
   } catch (e) {
-    if (id === session) note.textContent = String(e);
+    if (id === session && mine === turn) note.textContent = String(e);
   }
+}
+
+/** Saved forwards open after the session connects, so the list is read again. */
+export function forwardsChanged(session: number | undefined): void {
+  if (id !== undefined && id === session) void fetchList();
 }
 
 /** Points the dialog at a connected SSH session, or at nothing. */
@@ -78,6 +96,8 @@ export function followForwards(next: number | undefined, saved?: string): void {
   toggle.disabled = id === undefined;
   box.close();
   list.replaceChildren();
+  count = 0;
+  if (id !== undefined) void load();
 }
 
 const kind = field("kind");

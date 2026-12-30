@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ITheme } from "@xterm/xterm";
-import { $, button, menu } from "./dom";
+import { $, button, changed, menu } from "./dom";
 import { follow } from "./files";
-import { followForwards } from "./forwards";
+import { followForwards, forwardsChanged } from "./forwards";
+import { icon } from "./icons";
 import { type SessionEvent, type Target, TerminalSession } from "./session";
 
 const FONT = '"Cascadia Mono", "SF Mono", "DejaVu Sans Mono", Consolas, monospace';
@@ -24,6 +25,8 @@ const tabs: Tab[] = [];
 let active: Tab | undefined;
 
 export const activeTab = () => active;
+export const openTabs = (): readonly Tab[] => tabs;
+export const openPanes = () => tabs.flatMap((tab) => tab.panes);
 
 class Pane {
   readonly element = document.createElement("section");
@@ -62,12 +65,21 @@ class Pane {
     else this.session?.term.focus();
   }
 
+  get state(): "waiting" | "ended" | "connected" | "connecting" {
+    if (this.waiting) return "waiting";
+    if (this.ended) return "ended";
+    return this.connected || this.target.kind === "local" ? "connected" : "connecting";
+  }
+
   private onEvent(event: SessionEvent): void {
     switch (event.type) {
       case "connected":
         this.clearNotice();
         this.connected = true;
         this.tab.sync();
+        break;
+      case "forwards":
+        forwardsChanged(this.session?.id);
         break;
       case "hostKey":
         this.ask(
@@ -167,7 +179,10 @@ export class Tab {
     this.label.setAttribute("role", "tab");
     this.label.ondblclick = () => this.rename();
     this.closer.className = "close";
-    this.head.append(this.label, this.closer);
+    const kind = document.createElement("span");
+    kind.className = "kind";
+    kind.append(icon(target.kind === "local" ? "terminal" : target.kind === "ssh" ? "server" : "serial"));
+    this.head.append(kind, this.label, this.closer);
     this.head.onauxclick = (e) => {
       if (e.button === 1) this.close();
     };
@@ -190,6 +205,10 @@ export class Tab {
     $("panes").append(this.view);
     tabs.push(this);
     this.current.connect();
+  }
+
+  get title(): string {
+    return this.name ?? this.current.title;
   }
 
   split(direction: Direction): void {
@@ -227,6 +246,7 @@ export class Tab {
     for (const pane of this.panes) pane.session?.dispose();
     this.head.remove();
     this.view.remove();
+    changed();
     if (active !== this) return;
     active = undefined;
     const next = tabs[Math.min(index, tabs.length - 1)];
@@ -282,15 +302,17 @@ export class Tab {
   }
 
   sync(): void {
-    const title = this.name ?? this.current.title;
+    const { title } = this;
     this.label.textContent = title;
-    this.label.title = title;
+    this.label.title = `${title} (${this.current.state})`;
+    this.head.dataset.state = this.current.state;
     this.closer.setAttribute("aria-label", `Close ${title}`);
     this.label.setAttribute("aria-selected", String(active === this));
     this.head.classList.toggle("active", active === this);
     this.head.classList.toggle("ended", this.panes.every((pane) => pane.ended));
     this.head.classList.toggle("attention", active !== this && this.panes.some((pane) => pane.waiting));
     for (const pane of this.panes) pane.element.classList.toggle("current", pane === this.current);
+    changed();
     const { target, connected, session } = this.current;
     if (active !== this) return;
     const ssh = target.kind === "ssh" && connected ? session?.id : undefined;

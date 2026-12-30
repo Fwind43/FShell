@@ -10,14 +10,17 @@
   </head>
   <body>
     <header>
-      <button id="toggle-sidebar" title="Saved sessions (Ctrl+Shift+B)" aria-label="Toggle saved sessions">☰</button>
+      <button id="toggle-sidebar" title="Saved sessions (Ctrl+Shift+B)" aria-label="Toggle saved sessions" data-icon="menu"></button>
       <nav id="tabs" role="tablist" aria-label="Sessions"></nav>
-      <button id="new-local" title="New local terminal (Ctrl+Shift+T)" aria-label="New local terminal">+</button>
-      <button id="toggle-files" title="Remote files (Ctrl+Shift+O)" aria-pressed="false">Files</button>
-      <button id="toggle-forwards" title="Port forwards" disabled>Forwards</button>
+      <button id="new-local" title="New local terminal (Ctrl+Shift+T)" aria-label="New local terminal" data-icon="plus"></button>
+      <div class="group">
+        <button id="toggle-files" title="Remote files (Ctrl+Shift+O)" aria-pressed="false" data-icon="folder">Files</button>
+        <button id="toggle-forwards" title="Port forwards" disabled data-icon="forward">Forwards</button>
+      </div>
       <form id="connect">
         <input id="address" placeholder="user@host:port" aria-label="SSH address" autocomplete="off" spellcheck="false" required />
-        <input id="key-path" placeholder="Private key path (optional)" aria-label="Private key path" autocomplete="off" spellcheck="false" />
+        <button id="toggle-key" type="button" title="Use a private key file" aria-label="Use a private key file" aria-expanded="false" aria-controls="key-path" data-icon="key"></button>
+        <input id="key-path" placeholder="Private key path" aria-label="Private key path" autocomplete="off" spellcheck="false" hidden />
         <button>Connect</button>
       </form>
     </header>
@@ -29,13 +32,32 @@
       <div id="profiles"></div>
     </aside>
     <main id="panes">
-      <p id="empty">No open sessions. Press + for a local terminal, pick a saved session, or enter an SSH address above.</p>
+      <div id="empty" hidden>
+        <h1>No open sessions</h1>
+        <div id="empty-actions"></div>
+        <dl id="shortcuts" aria-label="Keyboard shortcuts"></dl>
+      </div>
+      <form id="find" role="search" hidden>
+        <input id="find-text" placeholder="Find in terminal" aria-label="Find in terminal" autocomplete="off" spellcheck="false" />
+        <button id="find-case" type="button" title="Match case" aria-label="Match case" aria-pressed="false">Aa</button>
+        <button id="find-previous" type="button" title="Shift+Enter">Previous</button>
+        <button title="Enter">Next</button>
+        <button id="find-close" type="button" title="Close (Esc)" aria-label="Close" data-icon="close"></button>
+        <span id="find-note" role="status"></span>
+      </form>
     </main>
+    <footer id="status">
+      <span id="status-target"></span>
+      <span id="status-state"></span>
+      <span id="status-forwards"></span>
+      <span id="status-size" title="Columns × rows"></span>
+      <button id="show-commands" title="Ctrl+Shift+P">Commands</button>
+    </footer>
     <aside id="files" aria-label="Remote files" hidden>
       <div class="tools">
-        <button id="files-up" title="Parent folder" aria-label="Parent folder">↑</button>
+        <button id="files-up" title="Parent folder" aria-label="Parent folder" data-icon="up"></button>
         <input id="files-path" aria-label="Remote path" autocomplete="off" spellcheck="false" />
-        <button id="files-refresh" title="Refresh" aria-label="Refresh">↻</button>
+        <button id="files-refresh" title="Refresh" aria-label="Refresh" data-icon="refresh"></button>
       </div>
       <div class="tools">
         <button id="files-upload">Upload</button>
@@ -57,11 +79,15 @@
             <option value="dynamic">Dynamic SOCKS5 (-D)</option>
           </select>
         </label>
+        <div class="pair">
         <label>Listen address <input name="bind" value="127.0.0.1" required /></label>
         <label>Listen port <input name="port" type="number" min="0" max="65535" placeholder="Any free port" /></label>
+        </div>
         <fieldset id="forwards-target">
+          <div class="pair">
           <label>Target host <input name="host" value="127.0.0.1" required /></label>
           <label>Target port <input name="hostPort" type="number" min="1" max="65535" required /></label>
+          </div>
         </fieldset>
         <p id="forwards-note" role="alert"></p>
         <footer>
@@ -81,10 +107,14 @@
           </select>
         </label>
         <fieldset id="ssh-fields">
+        <div class="pair">
         <label>Host <input name="host" required pattern="[^\s@]+" title="Host name or address, without the user" /></label>
         <label>Port <input name="port" type="number" min="1" max="65535" value="22" required /></label>
+        </div>
+        <div class="pair even">
         <label>User <input name="user" required /></label>
         <label>Password <input name="password" type="password" autocomplete="new-password" /></label>
+        </div>
         <label id="forget-password" class="check"><input name="forget" type="checkbox" /> Forget the saved password</label>
         <label>Private key path <input name="keyPath" /></label>
         <label class="check" title="Needs an X server on this computer, such as VcXsrv, Xming or XQuartz"><input name="x11" type="checkbox" /> Forward X11 to this computer</label>
@@ -95,13 +125,17 @@
           <datalist id="serial-ports"></datalist>
           <label>Baud rate <input name="baud" type="number" min="1" max="4294967295" value="115200" list="bauds" required /></label>
           <datalist id="bauds"><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option><option>921600</option></datalist>
+          <div class="pair even">
           <label>Data bits <select name="dataBits"><option>8</option><option>7</option><option>6</option><option>5</option></select></label>
           <label>Stop bits <select name="stopBits"><option>1</option><option>2</option></select></label>
           <label>Parity <select name="parity"><option value="none">None</option><option value="odd">Odd</option><option value="even">Even</option></select></label>
           <label>Flow control <select name="flow"><option value="none">None</option><option value="software">XON/XOFF</option><option value="hardware">RTS/CTS</option></select></label>
+          </div>
         </fieldset>
+        <div class="pair even about">
         <label>Name <input name="name" placeholder="user@host" /></label>
         <label>Group <input name="group" list="groups" /></label>
+        </div>
         <datalist id="groups"></datalist>
         <p id="editor-error" role="alert"></p>
         <footer>
@@ -110,6 +144,11 @@
           <button id="editor-cancel" type="button">Cancel</button>
         </footer>
       </form>
+    </dialog>
+    <dialog id="palette" aria-label="Commands">
+      <input id="palette-text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-label="Find a command, tab or session" placeholder="Find a command, tab or session" autocomplete="off" spellcheck="false" />
+      <div id="palette-list" role="listbox" aria-label="Results"></div>
+      <p id="palette-note" role="status"></p>
     </dialog>
   </body>
 </html>

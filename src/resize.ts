@@ -1,0 +1,58 @@
+import { $ } from "./dom";
+
+const MIN = 160;
+const MAX = 560;
+
+/** Lets the inner edge of a side panel be dragged, and remembers the width. */
+function resizable(id: string, label: string, normal: number, side: 1 | -1): void {
+  const panel = $(id);
+  const key = `${id}-width`;
+  const bar = document.createElement("div");
+  bar.className = "sizer";
+  bar.tabIndex = 0;
+  bar.title = "Drag to resize, double-click to reset";
+  bar.setAttribute("role", "separator");
+  bar.setAttribute("aria-orientation", "vertical");
+  bar.setAttribute("aria-label", label);
+  bar.setAttribute("aria-controls", id);
+  bar.setAttribute("aria-valuemin", String(MIN));
+  bar.setAttribute("aria-valuemax", String(MAX));
+
+  let width = normal;
+  const set = (next: number) => {
+    width = Math.round(Math.max(MIN, Math.min(MAX, next)));
+    panel.style.width = `${width}px`;
+    bar.setAttribute("aria-valuenow", String(width));
+  };
+  const keep = () => localStorage.setItem(key, String(width));
+  set(Number(localStorage.getItem(key)) || normal);
+
+  bar.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    // The terminal keeps the focus during a drag.
+    e.preventDefault();
+    bar.setPointerCapture(e.pointerId);
+    const from = e.clientX;
+    const start = panel.offsetWidth;
+    bar.onpointermove = (move) => set(start + side * (move.clientX - from));
+  };
+  bar.onlostpointercapture = () => {
+    bar.onpointermove = null;
+    keep();
+  };
+  bar.ondblclick = () => {
+    set(normal);
+    keep();
+  };
+  bar.onkeydown = (e) => {
+    const step = e.key === "ArrowRight" ? 16 : e.key === "ArrowLeft" ? -16 : 0;
+    if (!step || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    set(panel.offsetWidth + side * step);
+    keep();
+  };
+  panel.append(bar);
+}
+
+resizable("sidebar", "Sessions width", 210, 1);
+resizable("files", "Files width", 300, -1);
