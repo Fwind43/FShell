@@ -5,9 +5,10 @@ use std::net::Ipv4Addr;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{anyhow, bail, Context, Result};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpSocket, TcpStream};
 use tokio::sync::Mutex;
 use tokio::time::{sleep, timeout, Instant};
@@ -22,6 +23,7 @@ use crate::x11::PROTOCOL;
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
 /// Windows takes two seconds to report a closed local port, an open one answers at once.
 const PROBE_TIMEOUT: Duration = Duration::from_millis(300);
+const REPLY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The VcXsrv started by FShell. All sessions share it.
 struct Server {
@@ -121,16 +123,49 @@ async fn start(exe: &Path) -> Result<Server> {
     let mut server = Server { child, port: 6000 + number, cookie, auth, _job: job };
 
     let deadline = Instant::now() + READY_TIMEOUT;
-    while !answers(server.port).await {
+    let mut reloads = 0;
+    loop {
+        let access = access_without_cookie(server.port).await;
+        if access == Some(false) {
+            return Ok(server);
+        }
         if let Some(status) = server.child.try_wait()? {
             bail!("VcXsrv ended while starting ({status})");
         }
         if Instant::now() > deadline {
-            bail!("VcXsrv did not start in time");
+            match access {
+                Some(_) => bail!("VcXsrv could not read its cookie file, so it was stopped"),
+                None => bail!("VcXsrv did not start in time"),
+            }
+        }
+        if access == Some(true) {
+            reloads += 1;
+            // Fails while another program holds the file. The next round tries again.
+            let _ = mark_changed(&server.auth, reloads);
         }
         sleep(Duration::from_millis(50)).await;
     }
-    Ok(server)
+}
+
+/// Whether the server lets in a client that has no cookie, or None without an
+/// answer. It reads the cookie file at the first client, and when that fails,
+/// for example because a virus scanner holds the file, it lets in local programs.
+async fn access_without_cookie(port: u16) -> Option<bool> {
+    let connect = TcpStream::connect((Ipv4Addr::LOCALHOST, port));
+    let mut stream = timeout(PROBE_TIMEOUT, connect).await.ok()?.ok()?;
+    let ask = async {
+        // Little endian, protocol 11.0, no authorization name and data.
+        stream.write_all(&[b'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0]).await?;
+        stream.read_u8().await
+    };
+    let reply = timeout(REPLY_TIMEOUT, ask).await.ok()?.ok()?;
+    Some(reply != 0)
+}
+
+/// The server reads the file again only when its time, in whole seconds, has grown.
+fn mark_changed(auth: &Path, reloads: u64) -> io::Result<()> {
+    let time = SystemTime::now() + Duration::from_secs(reloads);
+    std::fs::File::options().write(true).open(auth)?.set_modified(time)
 }
 
 /// One entry of an Xauthority file that is valid for every address and display.
@@ -177,5 +212,22 @@ mod tests {
         assert_eq!(&entry[8..26], PROTOCOL.as_bytes());
         assert_eq!(entry[26..28], [0, 16]);
         assert_eq!(entry[28..], [7; 16]);
+    }
+
+    #[tokio::test]
+    async fn tells_whether_a_client_without_cookie_gets_in() {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            for reply in [1, 0] {
+                let (mut client, _) = listener.accept().await.unwrap();
+                let mut request = [0; 12];
+                client.read_exact(&mut request).await.unwrap();
+                client.write_all(&[reply]).await.unwrap();
+            }
+        });
+        assert_eq!(access_without_cookie(port).await, Some(true));
+        assert_eq!(access_without_cookie(port).await, Some(false));
+        assert_eq!(access_without_cookie(port).await, None);
     }
 }
