@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { $, button, menu } from "./dom";
 import { icon } from "./icons";
 import { openPanes, Tab } from "./panes";
+import { mobile } from "./platform";
 import type { SerialOptions } from "./session";
 
 interface Profile {
@@ -231,5 +232,6 @@ $("sidebar").hidden = localStorage.getItem("sidebar") === "hidden";
 $("toggle-sidebar").onclick = toggleSidebar;
 $("new-profile").onclick = () => edit();
 field("protocol").onchange = showProtocol;
+if (mobile) for (const name of ["protocol", "x11"]) field(name).closest("label")!.hidden = true;
 $("editor-cancel").onclick = () => dialog.close();
 filter.oninput = render;

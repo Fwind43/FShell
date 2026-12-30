@@ -5,6 +5,8 @@ import { $, button } from "./dom";
 import { toggleFiles } from "./files";
 import { openFind } from "./find";
 import { drawIcons } from "./icons";
+import "./keys";
+import { mobile } from "./platform";
 import { showPalette } from "./palette";
 import { activate, activeTab, cycle, openTabs, Tab } from "./panes";
 import { newSession, refresh, savedSessions, toggleSidebar } from "./sidebar";
@@ -54,20 +56,22 @@ interface Command {
   /** Pressed together with Ctrl+Shift, or Cmd+Shift on a Mac. */
   code?: string;
   when?: () => boolean;
+  /** Left out on phones. */
+  desktop?: boolean;
   run: () => void;
 }
 
 const hasTab = () => activeTab() !== undefined;
 const enabled = (id: string) => () => !$<HTMLButtonElement>(id).disabled;
 
-const commands: Command[] = [
-  { name: "New local terminal", code: "KeyT", run: openLocal },
+const allCommands: Command[] = [
+  { name: "New local terminal", code: "KeyT", desktop: true, run: openLocal },
   { name: "New session", run: newSession },
-  { name: "Connect to an SSH address", run: () => address.focus() },
+  { name: "Connect to an SSH address", desktop: true, run: () => address.focus() },
   { name: "Find in terminal", code: "KeyF", when: hasTab, run: openFind },
   { name: "Copy selection", code: "KeyC", when: hasTab, run: copySelection },
-  { name: "Split right", code: "KeyD", when: hasTab, run: () => activeTab()?.split("row") },
-  { name: "Split down", code: "KeyE", when: hasTab, run: () => activeTab()?.split("column") },
+  { name: "Split right", code: "KeyD", desktop: true, when: hasTab, run: () => activeTab()?.split("row") },
+  { name: "Split down", code: "KeyE", desktop: true, when: hasTab, run: () => activeTab()?.split("column") },
   {
     name: "Close pane",
     code: "KeyW",
@@ -81,6 +85,7 @@ const commands: Command[] = [
   { name: "Show or hide files", code: "KeyO", when: enabled("toggle-files"), run: toggleFiles },
   { name: "Port forwards", when: enabled("toggle-forwards"), run: () => $("toggle-forwards").click() },
 ];
+const commands = allCommands.filter(({ desktop }) => !(mobile && desktop));
 const mac = navigator.platform.startsWith("Mac");
 const chord = `${mac ? "Cmd" : "Ctrl"}+Shift+`;
 const keys = ({ code }: Command) => (code ? chord + code.slice(3) : "");
@@ -104,7 +109,11 @@ const withShift: Record<string, () => void> = {
 };
 for (const { code, run } of commands) if (code) withShift[code] = run;
 
-$("empty-actions").append(button("Local terminal", openLocal), button("New session", newSession), button("SSH address", () => address.focus()));
+$("empty-actions").append(button("New session", newSession));
+if (!mobile) {
+  $("empty-actions").prepend(button("Local terminal", openLocal));
+  $("empty-actions").append(button("SSH address", () => address.focus()));
+}
 const shortcuts = commands.filter(({ code }) => code).map((command) => [command.name, keys(command)]);
 shortcuts.push(["All commands", `${chord}P`], ["Next tab", "Ctrl+Tab"], ["Move between panes", `${chord}Arrow`]);
 for (const [name, combo] of shortcuts) {
@@ -130,4 +139,8 @@ window.addEventListener("keydown", (e) => {
 }, true);
 
 void refresh();
-openLocal();
+if (mobile) {
+  for (const id of ["new-local", "connect", "shortcuts"]) $(id).hidden = true;
+  $("empty").hidden = false;
+  $("sidebar").hidden = false;
+} else openLocal();

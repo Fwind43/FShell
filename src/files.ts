@@ -4,6 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as pick, save } from "@tauri-apps/plugin-dialog";
 import { $, ask, menu } from "./dom";
 import { icon } from "./icons";
+import { mobile } from "./platform";
 import { size, transfer } from "./transfers";
 
 interface Entry {
@@ -20,7 +21,8 @@ const pathBox = $<HTMLInputElement>("files-path");
 const toggle = $<HTMLButtonElement>("toggle-files");
 const order = new Intl.Collator(undefined, { numeric: true });
 const places = new Map<number, string>();
-let wanted = localStorage.getItem("files") !== "hidden";
+// On a phone the panel covers the terminal, so it only opens on request.
+let wanted = !mobile && localStorage.getItem("files") !== "hidden";
 /** The SSH session on show, and the folder listed for it once known. */
 let id: number | undefined;
 let path = "";

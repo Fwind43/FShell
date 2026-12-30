@@ -3,6 +3,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type ITheme } from "@xterm/xterm";
+import { withCtrl } from "./ctrl";
 import { changed } from "./dom";
 
 export interface SshOptions {
@@ -55,7 +56,7 @@ export class TerminalSession {
     this.term = new Terminal({ theme, fontFamily, fontSize: 14, scrollback: 10_000 });
     this.term.loadAddon(this.fit);
     this.term.loadAddon(this.search);
-    this.term.onData((text) => this.send(encoder.encode(text)));
+    this.term.onData((text) => this.send(encoder.encode(withCtrl(text))));
     this.term.onBinary((text) => this.send(Uint8Array.from(text, (c) => c.charCodeAt(0))));
     this.term.onResize(({ cols, rows }) => {
       void invoke("resize", { id: this.id, cols, rows });

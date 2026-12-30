@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <title>FShell</title>
     <script type="module" src="/src/main.ts"></script>
@@ -53,6 +53,7 @@
       <span id="status-size" title="Columns × rows"></span>
       <button id="show-commands" title="Ctrl+Shift+P">Commands</button>
     </footer>
+    <div id="keys" role="toolbar" aria-label="Terminal keys" hidden></div>
     <aside id="files" aria-label="Remote files" hidden>
       <div class="tools">
         <button id="files-up" title="Parent folder" aria-label="Parent folder" data-icon="up"></button>

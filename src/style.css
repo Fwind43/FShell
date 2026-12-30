@@ -250,3 +250,25 @@ dialog footer { display: flex; flex-direction: row-reverse; gap: 6px; margin-top
 dialog fieldset { margin: 0; padding: 0; border: 0; }
 #forwards-note { color: var(--danger); }
 #forwards-note:empty { display: none; }
+
+/* Phones: one column, with the side panels laid over the terminal. */
+.mobile body {
+  grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.mobile #panes { grid-area: 2 / 1; }
+.mobile #sidebar, .mobile #files { grid-area: 2 / 1; z-index: 30; width: auto !important; max-width: none; border: 0; }
+.mobile #sidebar { z-index: 31; }
+.mobile .sizer { display: none; }
+.mobile button { min-width: 40px; min-height: 40px; }
+.mobile input:not([type="checkbox"]), .mobile select { height: 40px; font-size: 16px; }
+.mobile #tabs { flex: 1; }
+.mobile .group { padding-right: 0; border-right: 0; }
+.mobile .group button { gap: 0; font-size: 0; }
+.mobile .profile .more { opacity: 1; }
+.mobile #show-commands { min-height: 0; }
+#keys { display: flex; grid-area: 4 / 1; gap: 4px; padding: 4px 6px; border-top: 1px solid var(--line); background: var(--bar); }
+#keys button { flex: 1; min-width: 0; padding: 0; }
+#keys [aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+#panes:has(> #empty:not([hidden])) ~ #keys { display: none; }

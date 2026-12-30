@@ -10,6 +10,11 @@ use crate::serial::SerialOptions;
 use crate::ssh::SshOptions;
 use crate::store::JsonFile;
 
+#[cfg(not(target_os = "android"))]
+use keyring as credentials;
+#[cfg(target_os = "android")]
+use keyring_core as credentials;
+
 const SERVICE: &str = "FShell";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,13 +43,29 @@ pub struct Profile {
 
 pub struct Profiles(JsonFile<Vec<Profile>>);
 
-fn entry(id: &str) -> Result<keyring::Entry> {
-    keyring::Entry::new(SERVICE, id).context("Cannot open the system credential store")
+#[cfg(not(target_os = "android"))]
+fn entry(id: &str) -> Result<credentials::Entry> {
+    credentials::Entry::new(SERVICE, id).context("Cannot open the system credential store")
+}
+
+/// Android has no default store, so the first use installs one backed by its Keystore.
+#[cfg(target_os = "android")]
+fn entry(id: &str) -> Result<credentials::Entry> {
+    static INSTALL: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    {
+        let _guard = INSTALL.lock();
+        if credentials::get_default_store().is_none() {
+            let store = android_native_keyring_store::Store::new()
+                .context("Cannot open the system credential store")?;
+            credentials::set_default_store(store);
+        }
+    }
+    credentials::Entry::new(SERVICE, id).context("Cannot open the system credential store")
 }
 
 fn erase(id: &str) -> Result<()> {
     match entry(id)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Ok(()) | Err(credentials::Error::NoEntry) => Ok(()),
         Err(e) => Err(e).context("Cannot remove the saved password"),
     }
 }
@@ -130,7 +151,7 @@ impl Profiles {
         }
         match entry(id)?.get_password() {
             Ok(password) => Ok(Some(password)),
-            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(credentials::Error::NoEntry) => Ok(None),
             Err(e) => Err(e).context("Cannot read the saved password"),
         }
     }

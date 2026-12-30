@@ -4,6 +4,7 @@ import { $, button, changed, menu } from "./dom";
 import { follow } from "./files";
 import { followForwards, forwardsChanged } from "./forwards";
 import { icon } from "./icons";
+import { mobile } from "./platform";
 import { type SessionEvent, type Target, TerminalSession } from "./session";
 
 const FONT = '"Cascadia Mono", "SF Mono", "DejaVu Sans Mono", Consolas, monospace';
@@ -186,14 +187,17 @@ export class Tab {
     this.head.onauxclick = (e) => {
       if (e.button === 1) this.close();
     };
-    this.head.onpointerdown = (e) => this.drag(e);
+    // On a touch screen the same gesture scrolls the tabs.
+    if (!mobile) this.head.onpointerdown = (e) => this.drag(e);
     this.head.oncontextmenu = (e) => {
       e.preventDefault();
       activate(this);
       menu(e.clientX, e.clientY, [
         ["Duplicate", () => void new Tab(this.current.target, this.current.title)],
-        ["Split right", () => this.split("row")],
-        ["Split down", () => this.split("column")],
+        ...(mobile ? [] : [
+          ["Split right", () => this.split("row")],
+          ["Split down", () => this.split("column")],
+        ] as [string, () => void][]),
         ["Rename", () => this.rename()],
         ["Close", () => this.close()],
         ["Close others", () => [...tabs].forEach((tab) => tab !== this && tab.close())],
@@ -253,6 +257,7 @@ export class Tab {
     if (next) activate(next);
     else {
       $("empty").hidden = false;
+      if (mobile) $("sidebar").hidden = false;
       follow(undefined);
       followForwards(undefined);
     }
@@ -386,6 +391,7 @@ function divider(direction: Direction): HTMLElement {
 
 export function activate(tab: Tab): void {
   $("empty").hidden = true;
+  if (mobile) $("sidebar").hidden = true;
   if (active !== tab) active?.hide();
   active = tab;
   tab.show();
