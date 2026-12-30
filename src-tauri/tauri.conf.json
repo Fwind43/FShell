@@ -30,7 +30,11 @@
     "publisher": "FShell contributors",
     "icon": [
       "icons/icon.png",
+      "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "macOS": {
+      "signingIdentity": "-"
+    }
   }
 }

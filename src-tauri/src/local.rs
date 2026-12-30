@@ -32,6 +32,19 @@ fn default_shell() -> String {
     std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
 }
 
+/// Apps opened from the macOS Finder get a bare PATH and no locale. A login
+/// shell, as in Terminal, reads the user's PATH from the profile files.
+fn default_command() -> CommandBuilder {
+    if !cfg!(target_os = "macos") {
+        return CommandBuilder::new(default_shell());
+    }
+    let mut command = CommandBuilder::new_default_prog();
+    if ["LC_ALL", "LC_CTYPE", "LANG"].iter().all(|name| std::env::var_os(name).is_none()) {
+        command.env("LANG", "en_US.UTF-8");
+    }
+    command
+}
+
 fn home() -> Option<std::ffi::OsString> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
 }
@@ -45,7 +58,7 @@ pub async fn run(
     out: DataSink,
 ) -> Result<Option<u32>> {
     let pair = native_pty_system().openpty(size(cols, rows))?;
-    let mut command = CommandBuilder::new(shell.unwrap_or_else(default_shell));
+    let mut command = shell.map_or_else(default_command, CommandBuilder::new);
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
     if let Some(dir) = home() {

@@ -51,7 +51,7 @@ function copySelection(): void {
 
 interface Command {
   name: string;
-  /** Pressed together with Ctrl+Shift. */
+  /** Pressed together with Ctrl+Shift, or Cmd+Shift on a Mac. */
   code?: string;
   when?: () => boolean;
   run: () => void;
@@ -81,7 +81,10 @@ const commands: Command[] = [
   { name: "Show or hide files", code: "KeyO", when: enabled("toggle-files"), run: toggleFiles },
   { name: "Port forwards", when: enabled("toggle-forwards"), run: () => $("toggle-forwards").click() },
 ];
-const keys = ({ code }: Command) => (code ? `Ctrl+Shift+${code.slice(3)}` : "");
+const mac = navigator.platform.startsWith("Mac");
+const chord = `${mac ? "Cmd" : "Ctrl"}+Shift+`;
+const keys = ({ code }: Command) => (code ? chord + code.slice(3) : "");
+for (const el of document.querySelectorAll<HTMLElement>("[title*='Ctrl+Shift+']")) el.title = el.title.replace("Ctrl+Shift+", chord);
 
 function openPalette(): void {
   showPalette([
@@ -103,7 +106,7 @@ for (const { code, run } of commands) if (code) withShift[code] = run;
 
 $("empty-actions").append(button("Local terminal", openLocal), button("New session", newSession), button("SSH address", () => address.focus()));
 const shortcuts = commands.filter(({ code }) => code).map((command) => [command.name, keys(command)]);
-shortcuts.push(["All commands", "Ctrl+Shift+P"], ["Next tab", "Ctrl+Tab"], ["Move between panes", "Ctrl+Shift+Arrow"]);
+shortcuts.push(["All commands", `${chord}P`], ["Next tab", "Ctrl+Tab"], ["Move between panes", `${chord}Arrow`]);
 for (const [name, combo] of shortcuts) {
   const row = document.createElement("div");
   const term = document.createElement("dt");
@@ -115,7 +118,8 @@ for (const [name, combo] of shortcuts) {
 }
 
 window.addEventListener("keydown", (e) => {
-  if (!e.ctrlKey || e.altKey || document.querySelector("dialog[open]")) return;
+  const held = e.ctrlKey || (mac && e.metaKey);
+  if (!held || e.altKey || document.querySelector("dialog[open]")) return;
   const run = e.key === "Tab" ? () => cycle(e.shiftKey ? -1 : 1) : e.shiftKey ? withShift[e.code] : undefined;
   // Text fields keep their own word selection keys.
   const typing = e.target instanceof HTMLInputElement && e.code.startsWith("Arrow");

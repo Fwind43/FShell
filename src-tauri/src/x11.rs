@@ -161,7 +161,11 @@ fn real_cookie(display: &str) -> Vec<u8> {
     if cfg!(windows) {
         return Vec::new();
     }
-    let output = std::process::Command::new("xauth").args(["list", display]).output();
+    // XQuartz is not on the PATH of apps opened from the Finder.
+    let xquartz = "/opt/X11/bin/xauth";
+    let found = cfg!(target_os = "macos") && std::path::Path::new(xquartz).is_file();
+    let program = if found { xquartz } else { "xauth" };
+    let output = std::process::Command::new(program).args(["list", display]).output();
     output.map_or_else(|_| Vec::new(), |o| parse_xauth(&String::from_utf8_lossy(&o.stdout)))
 }
 
