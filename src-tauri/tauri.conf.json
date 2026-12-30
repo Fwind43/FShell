@@ -26,6 +26,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "FShell contributors",
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"
