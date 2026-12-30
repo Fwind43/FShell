@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Result;
 use bytes::Bytes;
@@ -368,9 +369,13 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("failed to start FShell")
-        .run(|_, _event| {
-            #[cfg(windows)]
-            if let tauri::RunEvent::Exit = _event {
+        .run(|handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                for session in handle.state::<App>().sessions.lock().values() {
+                    session.close();
+                }
+                local::wait_closed(Duration::from_secs(2));
+                #[cfg(windows)]
                 xserver::stop();
             }
         });
