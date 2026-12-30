@@ -1,4 +1,4 @@
-//! X11 forwarding to an X server that already runs on this computer.
+//! X11 forwarding to the X server on this computer.
 
 use std::time::Duration;
 
@@ -116,12 +116,18 @@ pub struct X11 {
 
 impl X11 {
     pub async fn new() -> Result<Self> {
+        let mut fake = [0; 16];
+        getrandom::fill(&mut fake).map_err(|e| anyhow!("No random numbers: {e}"))?;
         let display = std::env::var("DISPLAY").ok().filter(|d| !d.is_empty());
+        #[cfg(windows)]
+        if display.is_none() {
+            let (port, real) = crate::xserver::find_or_start().await?;
+            let address = Address::Tcp("127.0.0.1".into(), port);
+            return Ok(Self { address, screen: 0, fake, real, tasks: JoinSet::new() });
+        }
         let display = display.unwrap_or_else(|| ":0".into());
         let (address, screen) = parse_display(&display)
             .ok_or_else(|| anyhow!("DISPLAY has an unknown form: {display}"))?;
-        let mut fake = [0; 16];
-        getrandom::fill(&mut fake).map_err(|e| anyhow!("No random numbers: {e}"))?;
         let real = tokio::task::spawn_blocking(move || real_cookie(&display)).await?;
         Ok(Self { address, screen, fake, real, tasks: JoinSet::new() })
     }

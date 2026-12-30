@@ -8,6 +8,8 @@ mod sftp;
 mod ssh;
 mod store;
 mod x11;
+#[cfg(windows)]
+mod xserver;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -364,6 +366,12 @@ pub fn run() {
             transfer,
             cancel_transfer
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to start FShell");
+        .build(tauri::generate_context!())
+        .expect("failed to start FShell")
+        .run(|_, _event| {
+            #[cfg(windows)]
+            if let tauri::RunEvent::Exit = _event {
+                xserver::stop();
+            }
+        });
 }
