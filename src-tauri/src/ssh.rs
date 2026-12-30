@@ -1,15 +1,18 @@
 //! SSH shells on top of russh.
 
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use parking_lot::Mutex;
 use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
+use russh::keys::agent::client::{AgentClient, AgentStream};
+use russh::keys::agent::AgentIdentity;
 use russh::keys::{
     load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
 };
-use russh::{ChannelMsg, Disconnect, MethodKind};
+use russh::{ChannelMsg, Disconnect, MethodKind, MethodSet};
 use serde::Deserialize;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
@@ -21,6 +24,10 @@ use crate::x11::{self, X11};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const PASSWORD_ATTEMPTS: usize = 3;
+const AGENT_TIMEOUT: Duration = Duration::from_secs(3);
+/// Servers commonly drop the connection after six failures, so leave room for
+/// a password.
+const AGENT_KEYS: usize = 4;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -155,6 +162,77 @@ async fn try_key(
     Ok(handle.authenticate_publickey(user, key).await?.success())
 }
 
+type Agent = AgentClient<Box<dyn AgentStream + Send + Unpin>>;
+
+/// Opens an agent and lists its keys. An agent that is missing, broken or stuck
+/// counts as absent.
+async fn open_agent<S: AgentStream + Send + Unpin + 'static>(
+    connecting: impl Future<Output = Result<AgentClient<S>, russh::keys::Error>>,
+) -> Option<(Agent, Vec<AgentIdentity>)> {
+    let work = async {
+        let mut agent = connecting.await?.dynamic();
+        let keys = agent.request_identities().await?;
+        Ok::<_, russh::keys::Error>((agent, keys))
+    };
+    tokio::time::timeout(AGENT_TIMEOUT, work).await.ok()?.ok()
+}
+
+#[cfg(windows)]
+async fn open_agents() -> Vec<(Agent, Vec<AgentIdentity>)> {
+    let openssh = open_agent(AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent"));
+    let pageant = open_agent(AgentClient::connect_pageant());
+    let (openssh, pageant) = tokio::join!(openssh, pageant);
+    openssh.into_iter().chain(pageant).collect()
+}
+
+#[cfg(unix)]
+async fn open_agents() -> Vec<(Agent, Vec<AgentIdentity>)> {
+    open_agent(AgentClient::connect_env()).await.into_iter().collect()
+}
+
+/// Tries the keys held by the running SSH agents. Signing has no time limit
+/// because the agent may be asking the user to confirm.
+async fn try_agent(
+    handle: &mut Handle<Client>,
+    user: &str,
+    methods: &mut MethodSet,
+) -> Result<bool> {
+    let mut left = AGENT_KEYS;
+    for (mut agent, keys) in open_agents().await {
+        for identity in keys {
+            if left == 0 {
+                return Ok(false);
+            }
+            left -= 1;
+            let hash = if identity.public_key().algorithm().is_rsa() {
+                handle.best_supported_rsa_hash().await?.flatten()
+            } else {
+                None
+            };
+            let result = match identity {
+                AgentIdentity::PublicKey { key, .. } => {
+                    handle.authenticate_publickey_with(user, key, hash, &mut agent).await
+                }
+                AgentIdentity::Certificate { certificate, .. } => {
+                    handle.authenticate_certificate_with(user, certificate, hash, &mut agent).await
+                }
+            };
+            match result {
+                Ok(AuthResult::Success) => return Ok(true),
+                Ok(AuthResult::Failure { remaining_methods, partial_success }) => {
+                    *methods = remaining_methods;
+                    if partial_success || !methods.contains(&MethodKind::PublicKey) {
+                        return Ok(false);
+                    }
+                }
+                // The agent would not sign with this key; another may still work.
+                Err(e) => eprintln!("SSH agent: {e}"),
+            }
+        }
+    }
+    Ok(false)
+}
+
 async fn try_interactive(
     handle: &mut Handle<Client>,
     session: &Session,
@@ -217,6 +295,10 @@ async fn authenticate(
         if try_key(handle, session, user, path).await? {
             return Ok(());
         }
+    }
+
+    if methods.contains(&MethodKind::PublicKey) && try_agent(handle, user, &mut methods).await? {
+        return Ok(());
     }
 
     if methods.contains(&MethodKind::Password) {
