@@ -2,7 +2,7 @@
 
 A fast, free and open source SSH client and terminal, built with Tauri, Rust and xterm.js. No limits on tabs or saved sessions.
 
-> Early version (0.1.0). It has been tested on Windows only. The code and the CI workflow cover Linux and macOS, but nothing has been built or run there yet.
+> Early version (0.1.0). It has been tested on Windows only. A Linux x86_64 program (cross-compiled) and an Android arm64 debug APK have been built, but neither has been run yet. The code and the CI workflow also cover macOS, where nothing has been built.
 
 ## Features
 
@@ -68,7 +68,7 @@ The comparison has limits. The output figures come from separate runs on the sam
 - A bundled X server
 - Signed installers, so Windows may warn when you run them
 - Tested Linux and macOS builds
-- Mobile versions
+- A tested Android version (the current build has SSH, saved sessions and SFTP), and any iOS version
 
 ## Build
 
@@ -78,6 +78,12 @@ You need Node.js, Rust 1.94 or later, and the [Tauri prerequisites](https://v2.t
 npm ci
 npm run tauri -- dev
 npm run tauri -- build
+```
+
+For an Android APK you also need the Android SDK, the NDK and a JDK:
+
+```sh
+npm run tauri -- android build --ci --debug --apk --target aarch64
 ```
 
 Run the tests with:
