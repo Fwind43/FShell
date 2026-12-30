@@ -1,0 +1,320 @@
+//! SSH shells on top of russh.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{anyhow, bail, Context, Result};
+use parking_lot::Mutex;
+use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
+use russh::keys::{
+    load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
+};
+use russh::{ChannelMsg, Disconnect, MethodKind};
+use serde::Deserialize;
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+
+use crate::hostkeys::{HostKeys, Trust};
+use crate::session::{Cmd, DataSink, Event, PromptField, Session, QUEUE};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const PASSWORD_ATTEMPTS: usize = 3;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshOptions {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub password: Option<String>,
+    pub key_path: Option<String>,
+}
+
+pub struct Client {
+    session: Arc<Session>,
+    hosts: Arc<HostKeys>,
+    host: String,
+    port: u16,
+    /// Why the host key was refused, since russh reports only a generic error.
+    refused: Arc<Mutex<Option<String>>>,
+}
+
+impl Client {
+    fn refuse(&self, why: String) -> Result<bool> {
+        *self.refused.lock() = Some(why);
+        Ok(false)
+    }
+}
+
+impl client::Handler for Client {
+    type Error = anyhow::Error;
+
+    async fn check_server_key(&mut self, presented: &PublicKeyOrCertificate) -> Result<bool> {
+        let key = match presented {
+            PublicKeyOrCertificate::PublicKey { key, .. } => key.clone(),
+            PublicKeyOrCertificate::Certificate(c) => PublicKey::from(c.public_key().clone()),
+        };
+        // Drop the comment so the same key always has the same text form.
+        let stored = PublicKey::from(key.key_data().clone()).to_openssh()?;
+        let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+
+        match self.hosts.check(&self.host, self.port, &stored) {
+            Trust::Known => Ok(true),
+            Trust::Changed => self.refuse(format!(
+                "The host key of {}:{} has changed (now {fingerprint}). Someone may be \
+                 intercepting the connection. If the change is expected, forget the old key \
+                 and connect again.",
+                self.host, self.port
+            )),
+            Trust::Unknown => {
+                let answer = self
+                    .session
+                    .ask(Event::HostKey {
+                        host: self.host.clone(),
+                        port: self.port,
+                        algorithm: key.algorithm().to_string(),
+                        fingerprint,
+                    })
+                    .await;
+                if answer.is_none() {
+                    return self.refuse("Host key was not accepted.".into());
+                }
+                self.hosts.trust(&self.host, self.port, stored)?;
+                Ok(true)
+            }
+        }
+    }
+}
+
+async fn ask_secret(session: &Session, title: String, label: &str) -> Result<String> {
+    session
+        .ask(Event::Prompt {
+            title,
+            instructions: String::new(),
+            prompts: vec![PromptField {
+                label: label.into(),
+                echo: false,
+            }],
+        })
+        .await
+        .and_then(|a| a.into_iter().next())
+        .ok_or_else(|| anyhow!("Authentication cancelled."))
+}
+
+async fn try_key(
+    handle: &mut Handle<Client>,
+    session: &Session,
+    user: &str,
+    path: &str,
+) -> Result<bool> {
+    let key = match load_secret_key(path, None) {
+        Ok(key) => key,
+        Err(russh::keys::Error::KeyIsEncrypted) => {
+            let pass = ask_secret(session, path.to_string(), "Key passphrase").await?;
+            load_secret_key(path, Some(&pass)).context("Cannot unlock the private key")?
+        }
+        Err(e) => return Err(e).with_context(|| format!("Cannot read private key {path}")),
+    };
+    let hash = handle.best_supported_rsa_hash().await?.flatten();
+    let key = PrivateKeyWithHashAlg::new(Arc::new(key), hash);
+    Ok(handle.authenticate_publickey(user, key).await?.success())
+}
+
+async fn try_interactive(
+    handle: &mut Handle<Client>,
+    session: &Session,
+    user: &str,
+    mut password: Option<String>,
+) -> Result<bool> {
+    let mut step = handle
+        .authenticate_keyboard_interactive_start(user, None::<String>)
+        .await?;
+    loop {
+        let (name, instructions, prompts) = match step {
+            KeyboardInteractiveAuthResponse::Success => return Ok(true),
+            KeyboardInteractiveAuthResponse::Failure { .. } => return Ok(false),
+            KeyboardInteractiveAuthResponse::InfoRequest {
+                name,
+                instructions,
+                prompts,
+            } => (name, instructions, prompts),
+        };
+        let answers = if prompts.is_empty() {
+            Vec::new()
+        } else if let (1, false, Some(p)) = (prompts.len(), prompts[0].echo, password.take()) {
+            vec![p]
+        } else {
+            session
+                .ask(Event::Prompt {
+                    title: if name.is_empty() { user.into() } else { name },
+                    instructions,
+                    prompts: prompts
+                        .into_iter()
+                        .map(|p| PromptField {
+                            label: p.prompt,
+                            echo: p.echo,
+                        })
+                        .collect(),
+                })
+                .await
+                .ok_or_else(|| anyhow!("Authentication cancelled."))?
+        };
+        step = handle
+            .authenticate_keyboard_interactive_respond(answers)
+            .await?;
+    }
+}
+
+async fn authenticate(
+    handle: &mut Handle<Client>,
+    session: &Session,
+    opts: &SshOptions,
+) -> Result<()> {
+    let user = opts.user.as_str();
+    let mut methods = match handle.authenticate_none(user).await? {
+        AuthResult::Success => return Ok(()),
+        AuthResult::Failure {
+            remaining_methods, ..
+        } => remaining_methods,
+    };
+
+    if let Some(path) = opts.key_path.as_deref().filter(|p| !p.is_empty()) {
+        if try_key(handle, session, user, path).await? {
+            return Ok(());
+        }
+    }
+
+    if methods.contains(&MethodKind::Password) {
+        let mut password = opts.password.clone();
+        for _ in 0..PASSWORD_ATTEMPTS {
+            let attempt = match password.take() {
+                Some(p) => p,
+                None => {
+                    let title = format!("{user}@{}", opts.host);
+                    ask_secret(session, title, "Password").await?
+                }
+            };
+            match handle.authenticate_password(user, attempt).await? {
+                AuthResult::Success => return Ok(()),
+                AuthResult::Failure {
+                    remaining_methods,
+                    partial_success,
+                } => {
+                    methods = remaining_methods;
+                    if partial_success || !methods.contains(&MethodKind::Password) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if methods.contains(&MethodKind::KeyboardInteractive)
+        && try_interactive(handle, session, user, opts.password.clone()).await?
+    {
+        return Ok(());
+    }
+    bail!("Authentication failed for {user}@{}.", opts.host)
+}
+
+pub async fn connect(
+    session: &Arc<Session>,
+    hosts: Arc<HostKeys>,
+    opts: &SshOptions,
+) -> Result<Handle<Client>> {
+    let target = (opts.host.as_str(), opts.port);
+    let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(target))
+        .await
+        .map_err(|_| anyhow!("Connection to {}:{} timed out.", opts.host, opts.port))?
+        .with_context(|| format!("Cannot reach {}:{}", opts.host, opts.port))?;
+    stream.set_nodelay(true)?;
+
+    let mut config = client::Config::default();
+    config.keepalive_interval = Some(Duration::from_secs(30));
+    config.nodelay = true;
+    let refused = Arc::new(Mutex::new(None));
+    let client = Client {
+        session: session.clone(),
+        hosts,
+        host: opts.host.clone(),
+        port: opts.port,
+        refused: refused.clone(),
+    };
+    let mut handle = match client::connect_stream(Arc::new(config), stream, client).await {
+        Ok(handle) => handle,
+        Err(e) => {
+            let why = refused.lock().take();
+            return Err(why.map_or_else(|| e.context("SSH handshake failed"), |w| anyhow!(w)));
+        }
+    };
+    authenticate(&mut handle, session, opts).await?;
+    Ok(handle)
+}
+
+pub async fn run(
+    session: Arc<Session>,
+    mut cmds: mpsc::UnboundedReceiver<Cmd>,
+    hosts: Arc<HostKeys>,
+    opts: SshOptions,
+    cols: u16,
+    rows: u16,
+    out: DataSink,
+) -> Result<Option<u32>> {
+    let handle = tokio::select! {
+        handle = connect(&session, hosts, &opts) => handle?,
+        _ = session.closed() => return Ok(None),
+    };
+    let channel = handle.channel_open_session().await?;
+    channel
+        .request_pty(false, "xterm-256color", cols.into(), rows.into(), 0, 0, &[])
+        .await?;
+    channel.request_shell(true).await?;
+    session.emit(Event::Connected);
+
+    let (mut read, write) = channel.split();
+    let (tx, rx) = mpsc::channel(QUEUE);
+
+    // Reading and writing are separate so Ctrl+C still works during a flood.
+    let reader = tokio::spawn(async move {
+        let mut code = None;
+        while let Some(msg) = read.wait().await {
+            match msg {
+                ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                    if tx.send(data).await.is_err() {
+                        break;
+                    }
+                }
+                ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
+                ChannelMsg::Failure => bail!("The server refused to start a shell."),
+                _ => {}
+            }
+        }
+        Ok(code)
+    });
+    let writer = tokio::spawn(async move {
+        while let Some(cmd) = cmds.recv().await {
+            let sent = match cmd {
+                Cmd::Input(data) => write.data_bytes(data).await,
+                Cmd::Resize { cols, rows } => {
+                    write.window_change(cols.into(), rows.into(), 0, 0).await
+                }
+                Cmd::Close => break,
+            };
+            if sent.is_err() {
+                break;
+            }
+        }
+    });
+
+    session.pump(rx, out).await;
+    writer.abort();
+    let lost = handle.is_closed();
+    let _ = handle
+        .disconnect(Disconnect::ByApplication, "", "en")
+        .await;
+    let code = reader.await??;
+    if lost && code.is_none() {
+        bail!("Connection lost.");
+    }
+    Ok(code)
+}

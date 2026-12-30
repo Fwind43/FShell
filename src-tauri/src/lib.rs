@@ -1,0 +1,171 @@
+mod hostkeys;
+mod local;
+mod session;
+mod ssh;
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::Arc;
+
+use anyhow::Result;
+use bytes::Bytes;
+use parking_lot::Mutex;
+use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
+use tauri::{AppHandle, Manager, State};
+
+use hostkeys::HostKeys;
+use session::{Cmd, DataSink, Event, Session};
+use ssh::SshOptions;
+
+struct App {
+    sessions: Mutex<HashMap<u32, Arc<Session>>>,
+    hosts: Arc<HostKeys>,
+}
+
+impl App {
+    fn get(&self, id: u32) -> Option<Arc<Session>> {
+        self.sessions.lock().get(&id).cloned()
+    }
+}
+
+fn data_sink(channel: Channel<InvokeResponseBody>) -> DataSink {
+    Arc::new(move |bytes| {
+        let _ = channel.send(InvokeResponseBody::Raw(bytes));
+    })
+}
+
+fn register(app: &App, id: u32, events: Channel<Event>) -> (Arc<Session>, tokio::sync::mpsc::UnboundedReceiver<Cmd>) {
+    let (session, cmds) = Session::new(Arc::new(move |event| {
+        let _ = events.send(event);
+    }));
+    app.sessions.lock().insert(id, session.clone());
+    (session, cmds)
+}
+
+/// Runs a session to completion, then reports how it ended.
+fn supervise(
+    app: AppHandle,
+    id: u32,
+    session: Arc<Session>,
+    work: impl Future<Output = Result<Option<u32>>> + Send + 'static,
+) {
+    tauri::async_runtime::spawn(async move {
+        let (message, code) = match work.await {
+            Ok(code) => (String::new(), code),
+            Err(e) => (format!("{e:#}"), None),
+        };
+        app.state::<App>().sessions.lock().remove(&id);
+        session.emit(Event::Exit { message, code });
+    });
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn open_local(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: u32,
+    shell: Option<String>,
+    cols: u16,
+    rows: u16,
+    data: Channel<InvokeResponseBody>,
+    events: Channel<Event>,
+) {
+    let (session, cmds) = register(&app, id, events);
+    let work = local::run(session.clone(), cmds, shell, cols, rows, data_sink(data));
+    supervise(handle, id, session, work);
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn open_ssh(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: u32,
+    options: SshOptions,
+    cols: u16,
+    rows: u16,
+    data: Channel<InvokeResponseBody>,
+    events: Channel<Event>,
+) {
+    let (session, cmds) = register(&app, id, events);
+    let hosts = app.hosts.clone();
+    let work = ssh::run(session.clone(), cmds, hosts, options, cols, rows, data_sink(data));
+    supervise(handle, id, session, work);
+}
+
+/// Input arrives as a raw body with the session id in a header, avoiding JSON.
+#[tauri::command]
+fn write(app: State<'_, App>, request: Request<'_>) -> Result<(), String> {
+    let id = request
+        .headers()
+        .get("id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok())
+        .ok_or("missing session id")?;
+    let InvokeBody::Raw(body) = request.body() else {
+        return Err("expected a binary body".into());
+    };
+    if let Some(session) = app.get(id) {
+        session.send(Cmd::Input(Bytes::copy_from_slice(body)));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn resize(app: State<'_, App>, id: u32, cols: u16, rows: u16) {
+    if let Some(session) = app.get(id) {
+        session.send(Cmd::Resize { cols, rows });
+    }
+}
+
+#[tauri::command]
+fn ack(app: State<'_, App>, id: u32, bytes: usize) {
+    if let Some(session) = app.get(id) {
+        session.flow.ack(bytes);
+    }
+}
+
+#[tauri::command]
+fn respond(app: State<'_, App>, id: u32, answer: Option<Vec<String>>) {
+    if let Some(session) = app.get(id) {
+        session.respond(answer);
+    }
+}
+
+#[tauri::command]
+fn close(app: State<'_, App>, id: u32) {
+    if let Some(session) = app.get(id) {
+        session.close();
+    }
+}
+
+#[tauri::command]
+fn forget_host(app: State<'_, App>, host: String, port: u16) -> Result<(), String> {
+    app.hosts.forget(&host, port).map_err(|e| format!("{e:#}"))
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let dir = app.path().app_config_dir()?;
+            app.manage(App {
+                sessions: Mutex::default(),
+                hosts: Arc::new(HostKeys::load(dir.join("known_hosts.json"))?),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            open_local,
+            open_ssh,
+            write,
+            resize,
+            ack,
+            respond,
+            close,
+            forget_host
+        ])
+        .run(tauri::generate_context!())
+        .expect("failed to start FShell");
+}

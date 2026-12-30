@@ -1,0 +1,140 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
+import { WebglAddon } from "@xterm/addon-webgl";
+import { Terminal, type ITheme } from "@xterm/xterm";
+
+export interface SshOptions {
+  host: string;
+  port: number;
+  user: string;
+  password?: string;
+  keyPath?: string;
+}
+
+export type Target =
+  | { kind: "local"; shell?: string }
+  | { kind: "ssh"; options: SshOptions };
+
+export type SessionEvent =
+  | { type: "connected" }
+  | { type: "hostKey"; host: string; port: number; algorithm: string; fingerprint: string }
+  | { type: "prompt"; title: string; instructions: string; prompts: { label: string; echo: boolean }[] }
+  | { type: "exit"; message: string; code: number | null };
+
+// A random start keeps ids unique if the page reloads while sessions run.
+let nextId = crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
+const encoder = new TextEncoder();
+
+export class TerminalSession {
+  readonly id = nextId++;
+  readonly element = document.createElement("div");
+  readonly term: Terminal;
+  readonly search = new SearchAddon();
+  private readonly fit = new FitAddon();
+  private readonly observer = new ResizeObserver(() => this.refit());
+  private webgl?: WebglAddon;
+  private queue: Uint8Array[] = [];
+  private sending = false;
+
+  constructor(theme: ITheme, fontFamily: string) {
+    this.element.className = "terminal";
+    this.term = new Terminal({ theme, fontFamily, fontSize: 14, scrollback: 10_000 });
+    this.term.loadAddon(this.fit);
+    this.term.loadAddon(this.search);
+    this.term.onData((text) => this.send(encoder.encode(text)));
+    this.term.onBinary((text) => this.send(Uint8Array.from(text, (c) => c.charCodeAt(0))));
+    this.term.onResize(({ cols, rows }) => void invoke("resize", { id: this.id, cols, rows }));
+  }
+
+  /** The element must already be in the document and visible. */
+  async start(target: Target, onEvent: (event: SessionEvent) => void): Promise<void> {
+    this.term.open(this.element);
+    this.show();
+    const data = new Channel<ArrayBuffer>();
+    data.onmessage = (chunk) => {
+      const bytes = new Uint8Array(chunk);
+      // Acknowledge only after parsing, so the backend can hold back floods.
+      this.term.write(bytes, () => void invoke("ack", { id: this.id, bytes: bytes.length }));
+    };
+    const events = new Channel<SessionEvent>();
+    events.onmessage = onEvent;
+    const common = { id: this.id, cols: this.term.cols, rows: this.term.rows, data, events };
+    if (target.kind === "local") {
+      await invoke("open_local", { ...common, shell: target.shell ?? null });
+    } else {
+      await invoke("open_ssh", { ...common, options: target.options });
+    }
+  }
+
+  show(): void {
+    this.element.hidden = false;
+    // Browsers cap live WebGL contexts, so only visible terminals hold one.
+    if (!this.webgl) {
+      try {
+        const webgl = new WebglAddon();
+        webgl.onContextLoss(() => this.dropWebgl());
+        this.term.loadAddon(webgl);
+        this.webgl = webgl;
+      } catch (error) {
+        console.warn("WebGL unavailable, using the DOM renderer", error);
+      }
+    }
+    this.observer.observe(this.element);
+    this.refit();
+    this.term.focus();
+  }
+
+  hide(): void {
+    this.observer.disconnect();
+    this.dropWebgl();
+    this.element.hidden = true;
+  }
+
+  respond(answer: string[] | null): void {
+    void invoke("respond", { id: this.id, answer });
+  }
+
+  dispose(): void {
+    void invoke("close", { id: this.id });
+    this.observer.disconnect();
+    this.dropWebgl();
+    this.term.dispose();
+    this.element.remove();
+  }
+
+  private refit(): void {
+    if (this.element.clientWidth > 0) this.fit.fit();
+  }
+
+  private dropWebgl(): void {
+    this.webgl?.dispose();
+    this.webgl = undefined;
+  }
+
+  private send(bytes: Uint8Array): void {
+    this.queue.push(bytes);
+    if (!this.sending) void this.flush();
+  }
+
+  /** One request at a time: concurrent ones could arrive out of order. */
+  private async flush(): Promise<void> {
+    this.sending = true;
+    try {
+      while (this.queue.length > 0) {
+        const parts = this.queue.splice(0);
+        const body = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+        let at = 0;
+        for (const part of parts) {
+          body.set(part, at);
+          at += part.length;
+        }
+        await invoke("write", body, { headers: { id: String(this.id) } });
+      }
+    } catch (error) {
+      console.error("Input was not delivered", error);
+    } finally {
+      this.sending = false;
+    }
+  }
+}

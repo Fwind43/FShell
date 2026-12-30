@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>FShell</title>
+    <script type="module" src="/src/main.ts"></script>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <header>
+      <nav id="tabs" role="tablist" aria-label="Sessions"></nav>
+      <button id="new-local" title="New local terminal (Ctrl+Shift+T)" aria-label="New local terminal">+</button>
+      <form id="connect">
+        <input id="address" placeholder="user@host:port" aria-label="SSH address" autocomplete="off" spellcheck="false" required />
+        <input id="key-path" placeholder="Private key path (optional)" aria-label="Private key path" autocomplete="off" spellcheck="false" />
+        <button>Connect</button>
+      </form>
+    </header>
+    <main id="panes">
+      <p id="empty">No open sessions. Press + for a local terminal, or enter an SSH address above.</p>
+    </main>
+  </body>
+</html>

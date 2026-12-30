@@ -1,0 +1,84 @@
+:root {
+  color-scheme: light dark;
+  --bar: light-dark(#dfe5e3, #182024);
+  --surface: light-dark(#fafbf9, #0f1518);
+  --field: light-dark(#ffffff, #0f1518);
+  --line: light-dark(#b9c4c0, #2f3b41);
+  --text: light-dark(#1b2528, #dbe4e2);
+  --muted: light-dark(#53625f, #8fa09d);
+  --accent: light-dark(#0b6b4b, #5ed6a0);
+  --on-accent: light-dark(#ffffff, #0b1a14);
+  --danger: light-dark(#a82a1e, #ff8d7a);
+  font: 13px/1.4 "Bahnschrift", "Avenir Next", "Ubuntu", "Microsoft YaHei UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  height: 100vh;
+  margin: 0;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
+}
+
+button, input {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--field);
+  color: inherit;
+  font: inherit;
+}
+button { white-space: nowrap; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bar);
+}
+#tabs { display: flex; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+#connect { display: flex; gap: 4px; margin-left: auto; }
+#address { width: 190px; }
+#key-path { width: 180px; }
+
+.tab { display: flex; flex: 0 0 auto; }
+.tab button { border-color: transparent; background: transparent; }
+.tab .title { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.tab .close { padding: 0 7px; color: var(--muted); }
+.tab.active { border-radius: 3px; background: var(--surface); box-shadow: inset 0 -2px var(--accent); }
+.tab.ended .title { color: var(--muted); text-decoration: line-through; }
+.tab.attention .title { color: var(--accent); font-weight: 600; }
+
+#panes, .pane { position: relative; min-width: 0; min-height: 0; }
+.pane { display: grid; grid-template-rows: 1fr auto; height: 100%; }
+.terminal { min-width: 0; min-height: 0; margin: 4px 0 0 6px; overflow: hidden; }
+#empty { margin: 0; padding: 24px; color: var(--muted); }
+
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 2px solid var(--accent);
+  background: var(--bar);
+}
+.notice.error { border-top-color: var(--danger); }
+.notice p { flex: 1 1 320px; margin: 0; overflow-wrap: anywhere; user-select: text; white-space: pre-line; }
+.notice label { display: flex; align-items: center; gap: 6px; }
+
+@media (max-width: 760px) {
+  #key-path { display: none; }
+}
