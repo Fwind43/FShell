@@ -8,10 +8,11 @@ A fast, free and open source SSH client and terminal, built with Tauri, Rust and
 
 - **Terminals**: local shell, SSH and serial port, in tabs and split panes, drawn with WebGL
 - **Sessions**: saved and grouped in the sidebar
-- **SFTP**: browse, upload, download, rename, delete and create folders over the same SSH connection
-- **Port forwarding**: local (`-L`), remote (`-R`) and dynamic SOCKS5 (`-D`)
-- **X11 forwarding**: to an X server that you run yourself, such as VcXsrv (so far tested only against a simulated X server)
-- **Sign-in**: password, keyboard-interactive or a private key file
+- **SFTP**: browse, rename, delete, create folders, and transfer files or whole folders over the same SSH connection
+- **Port forwarding**: local (`-L`), remote (`-R`) and dynamic SOCKS5 (`-D`), which can be saved with a session and opened on every connection
+- **X11 forwarding**: on Windows, FShell starts an installed VcXsrv for you (see [X11 on Windows](#x11-on-windows))
+- **Sign-in**: private key file, SSH agent (on Windows the OpenSSH agent or Pageant, so far tested only against a simulated agent), password or keyboard-interactive
+- **Finding things**: a command palette, search in the terminal output, and a status bar
 - **Safety**: passwords are kept in the system credential store, and a changed host key blocks the connection
 
 ## Shortcuts
@@ -25,27 +26,41 @@ A fast, free and open source SSH client and terminal, built with Tauri, Rust and
 | `Ctrl+Shift+E` | Split top and bottom |
 | `Ctrl+Shift+Arrow` | Move between panes |
 | `Ctrl+Shift+C` | Copy the selection |
+| `Ctrl+Shift+F` | Find in the terminal |
+| `Ctrl+Shift+P` | Command palette |
 | `Ctrl+Shift+B` | Show or hide the sidebar |
 | `Ctrl+Shift+O` | Show or hide the files panel |
 
+## X11 on Windows
+
+FShell does not include an X server. Install VcXsrv (GPL-3.0) once:
+
+```sh
+winget install marha.VcXsrv
+```
+
+For a session with X11 forwarding turned on, FShell uses an X server that is already running on display 0, or starts VcXsrv. Either must be in place before you connect, otherwise reconnect the session.
+
+VcXsrv listens on all network interfaces. Other computers on your network can reach its port, and only a random cookie keeps them out. Block it in the Windows firewall if you don't want that.
+
 ## Performance
 
-Measured with a release build on one Windows PC with an RTX 3060, while other programs were running:
+Measured with a release build on one Windows PC with an RTX 3060, while other programs were running. MobaXterm is Professional 24.2 with its X server off, using its own SSH session.
 
-| | Result |
-| --- | --- |
-| Executable size | 15 MB |
-| Warm start to first paint | 1.2 to 1.4 s |
-| Private memory, one local tab | 270 to 310 MB, most of it WebView2, plus the shell |
-| Printing 100 MiB over SSH (loopback) | 21 to 27 MiB/s |
-| Screen stops after `Ctrl+C` during that output | 0.16 to 0.24 s |
+| | FShell | MobaXterm |
+| --- | --- | --- |
+| Printing 100 MiB over SSH (loopback) | 26 MiB/s | 5.5 MiB/s |
+| Screen stops after `Ctrl+C` during that output | 0.16 to 0.21 s | 0.38 to 0.49 s |
+| Private memory, one local tab | 317 to 321 MB | 44 MB |
+| Size on disk | 15 MB, plus the WebView2 runtime | 84 MB |
+
+FShell needs about seven times the memory, most of it for WebView2. It takes 1.2 to 1.4 s from a warm start to first paint; the same was not measured for MobaXterm. The terminal sizes were not matched, and `Ctrl+C` was sent to MobaXterm as a window message instead of a key press.
 
 ## Not there yet
 
-- Transferring whole folders
-- Saving port forwards with a session
-- SSH agent sign-in
 - A bundled X server
+- Signed installers, so Windows may warn when you run them
+- Tested Linux and macOS builds
 - Mobile versions
 
 ## Build
