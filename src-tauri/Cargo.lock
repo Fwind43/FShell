@@ -1382,6 +1382,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "getrandom 0.4.4",
  "keyring",
  "parking_lot",
  "portable-pty",

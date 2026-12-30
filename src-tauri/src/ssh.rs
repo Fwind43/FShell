@@ -16,6 +16,7 @@ use tokio::sync::mpsc;
 
 use crate::hostkeys::{HostKeys, Trust};
 use crate::session::{Cmd, DataSink, Event, PromptField, Session, QUEUE};
+use crate::x11::{self, X11};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const PASSWORD_ATTEMPTS: usize = 3;
@@ -28,6 +29,8 @@ pub struct SshOptions {
     pub user: String,
     pub password: Option<String>,
     pub key_path: Option<String>,
+    #[serde(default)]
+    pub x11: bool,
 }
 
 pub struct Client {
@@ -60,6 +63,20 @@ impl client::Handler for Client {
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
         self.session.forwards.lock().incoming(channel, port, reply);
+        Ok(())
+    }
+
+    async fn server_channel_open_x11(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        _origin: &str,
+        _origin_port: u32,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        if let Some(x11) = self.session.x11.lock().as_mut() {
+            x11.incoming(channel, reply);
+        }
         Ok(())
     }
 
@@ -265,6 +282,29 @@ pub async fn connect(
     Ok(handle)
 }
 
+/// Asks for X11 forwarding and waits for the answer, so that a refusal is not
+/// mistaken for a refused shell.
+async fn request_x11(session: &Session, channel: &mut russh::Channel<client::Msg>) -> Result<()> {
+    let x11 = X11::new().await?;
+    let (cookie, screen) = (x11.cookie(), x11.screen);
+    *session.x11.lock() = Some(x11);
+    channel.request_x11(true, false, x11::PROTOCOL, cookie, screen).await?;
+    let answer = async {
+        loop {
+            match channel.wait().await {
+                Some(ChannelMsg::Success) => return true,
+                Some(ChannelMsg::Failure) | None => return false,
+                _ => {}
+            }
+        }
+    };
+    if !tokio::time::timeout(CONNECT_TIMEOUT, answer).await.unwrap_or(false) {
+        session.x11.lock().take();
+        bail!("The server refused it.");
+    }
+    Ok(())
+}
+
 pub async fn run(
     session: Arc<Session>,
     mut cmds: mpsc::UnboundedReceiver<Cmd>,
@@ -278,16 +318,25 @@ pub async fn run(
         handle = connect(&session, hosts, &opts) => Arc::new(handle?),
         _ = session.closed() => return Ok(None),
     };
-    let channel = handle.channel_open_session().await?;
+    let mut channel = handle.channel_open_session().await?;
     channel
         .request_pty(false, "xterm-256color", cols.into(), rows.into(), 0, 0, &[])
         .await?;
+    let mut warning = None;
+    if opts.x11 {
+        if let Err(e) = request_x11(&session, &mut channel).await {
+            warning = Some(format!("X11 forwarding is off. {e}\r\n"));
+        }
+    }
     channel.request_shell(true).await?;
     *session.ssh.lock() = Some(handle.clone());
     session.emit(Event::Connected);
 
     let (mut read, write) = channel.split();
     let (tx, rx) = mpsc::channel(QUEUE);
+    if let Some(text) = warning {
+        let _ = tx.send(text.into()).await;
+    }
 
     // Reading and writing are separate so Ctrl+C still works during a flood.
     let reader = tokio::spawn(async move {
@@ -326,6 +375,7 @@ pub async fn run(
     let lost = handle.is_closed();
     session.ssh.lock().take();
     session.forwards.lock().clear();
+    session.x11.lock().take();
     let _ = handle
         .disconnect(Disconnect::ByApplication, "", "en")
         .await;

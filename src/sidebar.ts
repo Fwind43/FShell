@@ -10,6 +10,7 @@ interface Profile {
   port: number;
   user: string;
   keyPath: string | null;
+  x11: boolean;
   hasPassword: boolean;
 }
 
@@ -22,8 +23,8 @@ const folded = new Set<string>();
 let profiles: Profile[] = [];
 let editing: Profile | undefined;
 
-function connect({ id, name, host, port, user, keyPath }: Profile): void {
-  new Tab({ kind: "ssh", options: { host, port, user, keyPath: keyPath ?? undefined }, profile: id }, name);
+function connect({ id, name, host, port, user, keyPath, x11 }: Profile): void {
+  new Tab({ kind: "ssh", options: { host, port, user, keyPath: keyPath ?? undefined, x11 }, profile: id }, name);
 }
 
 function note(text: string): void {
@@ -109,6 +110,7 @@ function edit(profile?: Profile, copy = false): void {
     for (const name of ["name", "group", "host", "user"] as const) field(name).value = profile[name];
     field("port").value = String(profile.port);
     field("keyPath").value = profile.keyPath ?? "";
+    field("x11").checked = profile.x11;
   }
   field("password").placeholder = editing?.hasPassword ? "Saved. Leave empty to keep it" : "Optional, asked when needed";
   $("forget-password").hidden = !editing?.hasPassword;
@@ -130,6 +132,7 @@ form.onsubmit = async (e) => {
     port: Number(text("port")),
     user: text("user"),
     keyPath: text("keyPath") || null,
+    x11: field("x11").checked,
     hasPassword: false,
   };
   const password = field("forget").checked ? "" : field("password").value || null;

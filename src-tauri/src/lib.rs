@@ -6,6 +6,7 @@ mod session;
 mod sftp;
 mod ssh;
 mod store;
+mod x11;
 
 use std::collections::HashMap;
 use std::future::Future;

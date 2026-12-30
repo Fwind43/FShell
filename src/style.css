@@ -114,7 +114,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 dialog h2 { margin: 0 0 10px; font-size: 15px; }
 dialog label { display: grid; grid-template-columns: 120px 1fr; align-items: center; margin-bottom: 6px; }
 dialog label.check { display: flex; gap: 6px; padding-left: 120px; }
-dialog label.check input { height: auto; }
+dialog label.check input { height: auto; margin: 0; }
 dialog form > p { margin: 0 0 10px; overflow-wrap: anywhere; }
 dialog form > input { width: 100%; }
 dialog .hint { margin: 8px 0 0; color: var(--muted); }

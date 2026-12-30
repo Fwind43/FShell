@@ -10,6 +10,7 @@ export interface SshOptions {
   user: string;
   password?: string;
   keyPath?: string;
+  x11?: boolean;
 }
 
 export type Target =

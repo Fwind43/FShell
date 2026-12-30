@@ -23,6 +23,8 @@ pub struct Profile {
     #[serde(default)]
     pub key_path: Option<String>,
     #[serde(default)]
+    pub x11: bool,
+    #[serde(default)]
     pub has_password: bool,
 }
 
@@ -117,6 +119,7 @@ mod tests {
             port: 22,
             user: "root".into(),
             key_path: None,
+            x11: false,
             has_password: false,
         }
     }
@@ -148,6 +151,7 @@ mod tests {
             user: "root".into(),
             password: None,
             key_path: None,
+            x11: false,
         };
         assert!(store.holds_password_for("a", &to));
         assert!(!store.holds_password_for("b", &to));
