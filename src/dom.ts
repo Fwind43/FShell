@@ -9,6 +9,45 @@ export function button(text: string, onClick?: () => void): HTMLButtonElement {
   return el;
 }
 
+/** Asks for confirmation, or for text when a value is given. Resolves to undefined on cancel. */
+export function ask(message: string, action: string, value?: string): Promise<string | undefined> {
+  const box = document.createElement("dialog");
+  const form = document.createElement("form");
+  const text = document.createElement("p");
+  const input = document.createElement("input");
+  const footer = document.createElement("footer");
+  const ok = button(action);
+  const cancel = button("Cancel", () => box.close());
+  form.method = "dialog";
+  text.textContent = message;
+  text.id = "ask-text";
+  box.setAttribute("aria-labelledby", text.id);
+  ok.value = "ok";
+  form.append(text);
+  if (value !== undefined) {
+    input.value = value;
+    input.required = true;
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.setAttribute("aria-labelledby", text.id);
+    form.append(input);
+  }
+  footer.append(ok, cancel);
+  form.append(footer);
+  box.append(form);
+  document.body.append(box);
+  return new Promise((resolve) => {
+    box.onclose = () => {
+      box.remove();
+      resolve(box.returnValue === "ok" ? input.value : undefined);
+    };
+    box.showModal();
+    // Confirming must be deliberate, so a plain question focuses Cancel.
+    if (value === undefined) cancel.focus();
+    else input.select();
+  });
+}
+
 export function menu(x: number, y: number, items: [string, () => void][]): void {
   const box = document.createElement("div");
   box.className = "menu";

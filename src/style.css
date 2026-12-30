@@ -17,7 +17,7 @@
 
 body {
   display: grid;
-  grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr) auto;
   height: 100vh;
   margin: 0;
   overflow: hidden;
@@ -115,10 +115,34 @@ dialog h2 { margin: 0 0 10px; font-size: 15px; }
 dialog label { display: grid; grid-template-columns: 120px 1fr; align-items: center; margin-bottom: 6px; }
 dialog label.check { display: flex; gap: 6px; padding-left: 120px; }
 dialog label.check input { height: auto; }
+dialog form > p { margin: 0 0 10px; overflow-wrap: anywhere; }
+dialog form > input { width: 100%; }
 dialog .hint { margin: 8px 0 0; color: var(--muted); }
 dialog footer { display: flex; gap: 6px; margin-top: 12px; }
 #editor-error { margin: 6px 0 0; color: var(--danger); overflow-wrap: anywhere; }
 #editor-error:empty { display: none; }
+
+#files { grid-column: 3; display: flex; flex-direction: column; width: 300px; min-height: 0; border-left: 1px solid var(--line); background: var(--bar); }
+#files .tools + .tools { padding-top: 0; }
+#files.drop { box-shadow: inset 0 0 0 2px var(--accent); }
+#files-path { flex: 1; min-width: 0; }
+#files-note { margin: 0; padding: 0 8px 6px; color: var(--muted); overflow-wrap: anywhere; }
+#files-note.error { color: var(--danger); }
+#files-note:empty { display: none; }
+#files-list { flex: 1; min-height: 0; padding: 0 6px 6px; overflow-y: auto; }
+.file { display: flex; align-items: center; width: 100%; gap: 8px; border-color: transparent; background: transparent; text-align: left; content-visibility: auto; contain-intrinsic-height: 26px; }
+.file:hover { background: var(--field); }
+.file .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.file .size { color: var(--muted); font-variant-numeric: tabular-nums; }
+.file.dir .name { color: var(--accent); }
+.file:disabled { opacity: 0.55; cursor: default; }
+#transfers { max-height: 35%; overflow-y: auto; border-top: 1px solid var(--line); }
+#transfers:empty { display: none; }
+.transfer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; padding: 6px 8px; }
+.transfer .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transfer progress { width: 100%; accent-color: var(--accent); }
+.transfer .state { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
+.transfer.error .state { color: var(--danger); }
 
 @media (max-width: 760px) {
   #key-path { display: none; }

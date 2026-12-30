@@ -13,6 +13,7 @@
       <button id="toggle-sidebar" title="Saved sessions (Ctrl+Shift+B)" aria-label="Toggle saved sessions">☰</button>
       <nav id="tabs" role="tablist" aria-label="Sessions"></nav>
       <button id="new-local" title="New local terminal (Ctrl+Shift+T)" aria-label="New local terminal">+</button>
+      <button id="toggle-files" title="Remote files (Ctrl+Shift+O)" aria-pressed="false">Files</button>
       <form id="connect">
         <input id="address" placeholder="user@host:port" aria-label="SSH address" autocomplete="off" spellcheck="false" required />
         <input id="key-path" placeholder="Private key path (optional)" aria-label="Private key path" autocomplete="off" spellcheck="false" />
@@ -29,6 +30,20 @@
     <main id="panes">
       <p id="empty">No open sessions. Press + for a local terminal, pick a saved session, or enter an SSH address above.</p>
     </main>
+    <aside id="files" aria-label="Remote files" hidden>
+      <div class="tools">
+        <button id="files-up" title="Parent folder" aria-label="Parent folder">↑</button>
+        <input id="files-path" aria-label="Remote path" autocomplete="off" spellcheck="false" />
+        <button id="files-refresh" title="Refresh" aria-label="Refresh">↻</button>
+      </div>
+      <div class="tools">
+        <button id="files-upload">Upload</button>
+        <button id="files-mkdir">New folder</button>
+      </div>
+      <p id="files-note" role="status"></p>
+      <div id="files-list"></div>
+      <div id="transfers" aria-label="Transfers"></div>
+    </aside>
     <dialog id="editor" aria-labelledby="editor-title">
       <form autocomplete="off" spellcheck="false">
         <h2 id="editor-title">New session</h2>

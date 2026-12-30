@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ITheme } from "@xterm/xterm";
 import { $, button, menu } from "./dom";
+import { follow } from "./files";
 import { type SessionEvent, type Target, TerminalSession } from "./session";
 
 const FONT = '"Cascadia Mono", "SF Mono", "DejaVu Sans Mono", Consolas, monospace';
@@ -28,6 +29,7 @@ class Pane {
   session?: TerminalSession;
   ended = false;
   waiting = false;
+  connected = false;
   private notice?: HTMLElement;
 
   constructor(readonly tab: Tab, readonly target: Target, readonly title: string) {
@@ -40,6 +42,7 @@ class Pane {
     this.session?.dispose();
     this.clearNotice();
     this.ended = false;
+    this.connected = false;
     const session = new TerminalSession(theme(), FONT);
     this.session = session;
     this.element.prepend(session.element);
@@ -62,6 +65,8 @@ class Pane {
     switch (event.type) {
       case "connected":
         this.clearNotice();
+        this.connected = true;
+        this.tab.sync();
         break;
       case "hostKey":
         this.ask(
@@ -80,6 +85,7 @@ class Pane {
   private onExit(message: string, code: number | null): void {
     if (this.target.kind === "local" && !message && code === 0) return this.tab.closePane(this);
     this.ended = true;
+    this.connected = false;
     const bar = this.show("div", message || `Session ended${code === null ? "" : ` with code ${code}`}.`);
     bar.classList.toggle("error", message !== "");
     if (this.target.kind === "ssh" && message.startsWith("The host key of")) {
@@ -224,7 +230,10 @@ export class Tab {
     active = undefined;
     const next = tabs[Math.min(index, tabs.length - 1)];
     if (next) activate(next);
-    else $("empty").hidden = false;
+    else {
+      $("empty").hidden = false;
+      follow(undefined);
+    }
   }
 
   select(pane: Pane): void {
@@ -280,6 +289,8 @@ export class Tab {
     this.head.classList.toggle("ended", this.panes.every((pane) => pane.ended));
     this.head.classList.toggle("attention", active !== this && this.panes.some((pane) => pane.waiting));
     for (const pane of this.panes) pane.element.classList.toggle("current", pane === this.current);
+    const { target, connected, session } = this.current;
+    if (active === this) follow(target.kind === "ssh" && connected ? session?.id : undefined);
   }
 
   private rename(): void {

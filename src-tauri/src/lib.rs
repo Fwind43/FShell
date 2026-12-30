@@ -2,11 +2,13 @@ mod hostkeys;
 mod local;
 mod profiles;
 mod session;
+mod sftp;
 mod ssh;
 mod store;
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -24,6 +26,8 @@ struct App {
     sessions: Mutex<HashMap<u32, Arc<Session>>>,
     hosts: Arc<HostKeys>,
     profiles: Arc<Profiles>,
+    /// Dropping or using a sender cancels that transfer.
+    transfers: Mutex<HashMap<u32, tokio::sync::oneshot::Sender<()>>>,
 }
 
 impl App {
@@ -193,15 +197,84 @@ async fn delete_profile(app: State<'_, App>, id: String) -> Result<(), String> {
     blocking(move || profiles.delete(&id)).await
 }
 
+fn text(e: impl Into<anyhow::Error>) -> String {
+    format!("{:#}", e.into())
+}
+
+async fn files(app: &App, id: u32) -> Result<Arc<russh_sftp::client::SftpSession>, String> {
+    let session = app.get(id).ok_or("The session is closed.")?;
+    sftp::open(&session).await.map_err(text)
+}
+
+#[tauri::command]
+async fn list_files(app: State<'_, App>, id: u32, path: String) -> Result<sftp::Listing, String> {
+    sftp::list(&files(&app, id).await?, &path).await.map_err(text)
+}
+
+#[tauri::command]
+async fn make_dir(app: State<'_, App>, id: u32, path: String) -> Result<(), String> {
+    files(&app, id).await?.create_dir(path).await.map_err(text)
+}
+
+#[tauri::command]
+async fn rename_file(app: State<'_, App>, id: u32, from: String, to: String) -> Result<(), String> {
+    sftp::rename(&*files(&app, id).await?, &from, &to).await.map_err(text)
+}
+
+#[tauri::command]
+async fn remove_file(app: State<'_, App>, id: u32, path: String) -> Result<(), String> {
+    sftp::remove(&*files(&app, id).await?, &path).await.map_err(text)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn transfer(
+    app: State<'_, App>,
+    id: u32,
+    transfer: u32,
+    upload: bool,
+    local: PathBuf,
+    remote: String,
+    overwrite: bool,
+    progress: Channel<(u64, u64)>,
+) -> Result<(), String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.transfers.lock().insert(transfer, tx);
+    let cancel = async {
+        let _ = rx.await;
+    };
+    let report = |done, total| {
+        let _ = progress.send((done, total));
+    };
+    let result = match files(&app, id).await {
+        Ok(sftp) if upload => sftp::upload(&sftp, &local, &remote, overwrite, cancel, report)
+            .await
+            .map_err(text),
+        Ok(sftp) => sftp::download(&sftp, &remote, &local, overwrite, cancel, report)
+            .await
+            .map_err(text),
+        Err(e) => Err(e),
+    };
+    app.transfers.lock().remove(&transfer);
+    result
+}
+
+#[tauri::command]
+fn cancel_transfer(app: State<'_, App>, transfer: u32) {
+    app.transfers.lock().remove(&transfer);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             app.manage(App {
                 sessions: Mutex::default(),
                 hosts: Arc::new(HostKeys::load(dir.join("known_hosts.json"))?),
                 profiles: Arc::new(Profiles::load(dir.join("sessions.json"))?),
+                transfers: Mutex::default(),
             });
             Ok(())
         })
@@ -216,7 +289,13 @@ pub fn run() {
             forget_host,
             list_profiles,
             save_profile,
-            delete_profile
+            delete_profile,
+            list_files,
+            make_dir,
+            rename_file,
+            remove_file,
+            transfer,
+            cancel_transfer
         ])
         .run(tauri::generate_context!())
         .expect("failed to start FShell");

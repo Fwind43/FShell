@@ -1,6 +1,7 @@
 import "@xterm/xterm/css/xterm.css";
 import "./style.css";
 import { $ } from "./dom";
+import { toggleFiles } from "./files";
 import { activeTab, cycle, Tab } from "./panes";
 import { refresh, toggleSidebar } from "./sidebar";
 
@@ -42,6 +43,7 @@ const withShift: Record<string, () => void> = {
   KeyD: () => activeTab()?.split("row"),
   KeyE: () => activeTab()?.split("column"),
   KeyB: toggleSidebar,
+  KeyO: toggleFiles,
   ArrowLeft: () => activeTab()?.move(-1, 0),
   ArrowRight: () => activeTab()?.move(1, 0),
   ArrowUp: () => activeTab()?.move(0, -1),

@@ -261,7 +261,7 @@ pub async fn run(
     out: DataSink,
 ) -> Result<Option<u32>> {
     let handle = tokio::select! {
-        handle = connect(&session, hosts, &opts) => handle?,
+        handle = connect(&session, hosts, &opts) => Arc::new(handle?),
         _ = session.closed() => return Ok(None),
     };
     let channel = handle.channel_open_session().await?;
@@ -269,6 +269,7 @@ pub async fn run(
         .request_pty(false, "xterm-256color", cols.into(), rows.into(), 0, 0, &[])
         .await?;
     channel.request_shell(true).await?;
+    *session.ssh.lock() = Some(handle.clone());
     session.emit(Event::Connected);
 
     let (mut read, write) = channel.split();
@@ -309,6 +310,7 @@ pub async fn run(
     session.pump(rx, out).await;
     writer.abort();
     let lost = handle.is_closed();
+    session.ssh.lock().take();
     let _ = handle
         .disconnect(Disconnect::ByApplication, "", "en")
         .await;

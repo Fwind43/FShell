@@ -89,6 +89,9 @@ pub struct Session {
     events: EventSink,
     reply: Mutex<Option<oneshot::Sender<Option<Vec<String>>>>>,
     closed: watch::Sender<bool>,
+    /// The live SSH connection, shared with file transfers.
+    pub ssh: Mutex<Option<Arc<russh::client::Handle<crate::ssh::Client>>>>,
+    pub sftp: tokio::sync::Mutex<Option<Arc<russh_sftp::client::SftpSession>>>,
 }
 
 impl Session {
@@ -100,6 +103,8 @@ impl Session {
             events,
             reply: Mutex::new(None),
             closed: watch::Sender::new(false),
+            ssh: Mutex::new(None),
+            sftp: tokio::sync::Mutex::new(None),
         });
         (session, rx)
     }
