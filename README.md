@@ -2,7 +2,7 @@
 
 A fast, free and open source SSH client and terminal, built with Tauri, Rust and xterm.js. No limits on tabs or saved sessions.
 
-> Early version (0.1.0). It has been tested on Windows only. The code is written to be portable, but Linux and macOS are untested.
+> Early version (0.1.0). It has been tested on Windows only. The code and the CI workflow cover Linux and macOS, but nothing has been built or run there yet.
 
 ## Features
 
@@ -31,6 +31,8 @@ A fast, free and open source SSH client and terminal, built with Tauri, Rust and
 | `Ctrl+Shift+B` | Show or hide the sidebar |
 | `Ctrl+Shift+O` | Show or hide the files panel |
 
+On a Mac, `Cmd+Shift` works in place of `Ctrl+Shift`. Switching tabs stays on `Ctrl+Tab`.
+
 ## X11 on Windows
 
 FShell does not include an X server. Install VcXsrv (GPL-3.0) once:
@@ -49,12 +51,17 @@ Measured with a release build on one Windows PC with an RTX 3060, while other pr
 
 | | FShell | MobaXterm |
 | --- | --- | --- |
-| Printing 100 MiB over SSH (loopback) | 26 MiB/s | 5.5 MiB/s |
+| From launch to a usable SSH prompt, median of 5 | 1.27 s | 3.01 s |
+| Heavy output over SSH (loopback) | 23 to 28 MiB/s | 5.5 MiB/s |
 | Screen stops after `Ctrl+C` during that output | 0.16 to 0.21 s | 0.38 to 0.49 s |
-| Private memory, one local tab | 317 to 321 MB | 44 MB |
+| Private memory, one SSH session | 292 MB | 33 MB |
+| The same after printing 100,000 lines | 272 MB | 88 MB |
+| Private memory, 10 SSH sessions | 471 MB | not measured |
 | Size on disk | 15 MB, plus the WebView2 runtime | 84 MB |
 
-FShell needs about seven times the memory, most of it for WebView2. It takes 1.2 to 1.4 s from a warm start to first paint; the same was not measured for MobaXterm. The terminal sizes were not matched, and `Ctrl+C` was sent to MobaXterm as a window message instead of a key press.
+FShell needs about nine times the memory for one session, most of it for WebView2. Each further session adds about 20 MB. FShell keeps the last 10,000 lines of each terminal, while MobaXterm was still growing at 100,000, so that row does not compare equal amounts of history.
+
+The comparison has limits. The output figures come from separate runs on the same day, and the terminal sizes were not matched. The two programs were started into their session in different ways, and `Ctrl+C` was sent to MobaXterm as a window message instead of a key press.
 
 ## Not there yet
 
