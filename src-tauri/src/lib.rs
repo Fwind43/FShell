@@ -1,3 +1,4 @@
+mod forward;
 mod hostkeys;
 mod local;
 mod profiles;
@@ -212,6 +213,27 @@ async fn list_files(app: State<'_, App>, id: u32, path: String) -> Result<sftp::
 }
 
 #[tauri::command]
+async fn add_forward(
+    app: State<'_, App>,
+    id: u32,
+    forward: forward::Forward,
+) -> Result<forward::Listed, String> {
+    let session = app.get(id).ok_or("The session is closed.")?;
+    forward::add(&session, forward).await.map_err(text)
+}
+
+#[tauri::command]
+async fn remove_forward(app: State<'_, App>, id: u32, forward: u32) -> Result<(), String> {
+    let session = app.get(id).ok_or("The session is closed.")?;
+    forward::remove(&session, forward).await.map_err(text)
+}
+
+#[tauri::command]
+fn list_forwards(app: State<'_, App>, id: u32) -> Vec<forward::Listed> {
+    app.get(id).map_or_else(Vec::new, |s| s.forwards.lock().list())
+}
+
+#[tauri::command]
 async fn make_dir(app: State<'_, App>, id: u32, path: String) -> Result<(), String> {
     files(&app, id).await?.create_dir(path).await.map_err(text)
 }
@@ -280,6 +302,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             open_local,
+            add_forward,
+            remove_forward,
+            list_forwards,
             open_ssh,
             write,
             resize,

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ITheme } from "@xterm/xterm";
 import { $, button, menu } from "./dom";
 import { follow } from "./files";
+import { followForwards } from "./forwards";
 import { type SessionEvent, type Target, TerminalSession } from "./session";
 
 const FONT = '"Cascadia Mono", "SF Mono", "DejaVu Sans Mono", Consolas, monospace';
@@ -233,6 +234,7 @@ export class Tab {
     else {
       $("empty").hidden = false;
       follow(undefined);
+      followForwards(undefined);
     }
   }
 
@@ -290,7 +292,10 @@ export class Tab {
     this.head.classList.toggle("attention", active !== this && this.panes.some((pane) => pane.waiting));
     for (const pane of this.panes) pane.element.classList.toggle("current", pane === this.current);
     const { target, connected, session } = this.current;
-    if (active === this) follow(target.kind === "ssh" && connected ? session?.id : undefined);
+    if (active !== this) return;
+    const ssh = target.kind === "ssh" && connected ? session?.id : undefined;
+    follow(ssh);
+    followForwards(ssh);
   }
 
   private rename(): void {

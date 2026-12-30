@@ -49,6 +49,20 @@ impl Client {
 impl client::Handler for Client {
     type Error = anyhow::Error;
 
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        _address: &str,
+        port: u32,
+        _origin: &str,
+        _origin_port: u32,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        self.session.forwards.lock().incoming(channel, port, reply);
+        Ok(())
+    }
+
     async fn check_server_key(&mut self, presented: &PublicKeyOrCertificate) -> Result<bool> {
         let key = match presented {
             PublicKeyOrCertificate::PublicKey { key, .. } => key.clone(),
@@ -311,6 +325,7 @@ pub async fn run(
     writer.abort();
     let lost = handle.is_closed();
     session.ssh.lock().take();
+    session.forwards.lock().clear();
     let _ = handle
         .disconnect(Disconnect::ByApplication, "", "en")
         .await;

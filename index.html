@@ -14,6 +14,7 @@
       <nav id="tabs" role="tablist" aria-label="Sessions"></nav>
       <button id="new-local" title="New local terminal (Ctrl+Shift+T)" aria-label="New local terminal">+</button>
       <button id="toggle-files" title="Remote files (Ctrl+Shift+O)" aria-pressed="false">Files</button>
+      <button id="toggle-forwards" title="Port forwards" disabled>Forwards</button>
       <form id="connect">
         <input id="address" placeholder="user@host:port" aria-label="SSH address" autocomplete="off" spellcheck="false" required />
         <input id="key-path" placeholder="Private key path (optional)" aria-label="Private key path" autocomplete="off" spellcheck="false" />
@@ -44,6 +45,30 @@
       <div id="files-list"></div>
       <div id="transfers" aria-label="Transfers"></div>
     </aside>
+    <dialog id="forwards" aria-labelledby="forwards-title">
+      <h2 id="forwards-title">Port forwards</h2>
+      <div id="forwards-list"></div>
+      <form id="forwards-form" autocomplete="off" spellcheck="false">
+        <label>Type
+          <select name="kind">
+            <option value="local">Local (-L)</option>
+            <option value="remote">Remote (-R)</option>
+            <option value="dynamic">Dynamic SOCKS5 (-D)</option>
+          </select>
+        </label>
+        <label>Listen address <input name="bind" value="127.0.0.1" required /></label>
+        <label>Listen port <input name="port" type="number" min="0" max="65535" placeholder="Any free port" /></label>
+        <fieldset id="forwards-target">
+          <label>Target host <input name="host" value="127.0.0.1" required /></label>
+          <label>Target port <input name="hostPort" type="number" min="1" max="65535" required /></label>
+        </fieldset>
+        <p id="forwards-note" role="alert"></p>
+        <footer>
+          <button class="primary">Add</button>
+          <button id="forwards-close" type="button">Close</button>
+        </footer>
+      </form>
+    </dialog>
     <dialog id="editor" aria-labelledby="editor-title">
       <form autocomplete="off" spellcheck="false">
         <h2 id="editor-title">New session</h2>

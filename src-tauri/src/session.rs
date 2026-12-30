@@ -92,6 +92,7 @@ pub struct Session {
     /// The live SSH connection, shared with file transfers.
     pub ssh: Mutex<Option<Arc<russh::client::Handle<crate::ssh::Client>>>>,
     pub sftp: tokio::sync::Mutex<Option<Arc<russh_sftp::client::SftpSession>>>,
+    pub forwards: Mutex<crate::forward::Forwards>,
 }
 
 impl Session {
@@ -105,6 +106,7 @@ impl Session {
             closed: watch::Sender::new(false),
             ssh: Mutex::new(None),
             sftp: tokio::sync::Mutex::new(None),
+            forwards: Mutex::default(),
         });
         (session, rx)
     }
