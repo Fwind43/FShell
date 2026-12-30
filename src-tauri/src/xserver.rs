@@ -21,6 +21,9 @@ use windows_sys::Win32::System::JobObjects::{
 use crate::x11::PROTOCOL;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a server may let in everyone before it is replaced.
+const OPEN_TIMEOUT: Duration = Duration::from_millis(1500);
+const MAX_STARTS: u32 = 3;
 /// Windows takes two seconds to report a closed local port, an open one answers at once.
 const PROBE_TIMEOUT: Duration = Duration::from_millis(300);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(2);
@@ -94,12 +97,25 @@ fn is_free(port: u16) -> bool {
     TcpSocket::new_v4().is_ok_and(|s| s.bind((Ipv4Addr::UNSPECIFIED, port).into()).is_ok())
 }
 
+/// Now and then VcXsrv lets in every local program for as long as it runs, even
+/// with a readable cookie file. Only a new process helps then.
 async fn start(exe: &Path) -> Result<Server> {
+    let deadline = Instant::now() + READY_TIMEOUT;
+    for attempt in 1..=MAX_STARTS {
+        if let Some(server) = start_once(exe, attempt, deadline).await? {
+            return Ok(server);
+        }
+    }
+    bail!("VcXsrv kept letting in programs without the cookie, so it was stopped")
+}
+
+/// Returns None after stopping a server that lets in clients without the cookie.
+async fn start_once(exe: &Path, attempt: u32, deadline: Instant) -> Result<Option<Server>> {
     // Leaves the low numbers to X servers that the user starts.
     let number = (20..100).find(|n| is_free(6000 + n)).context("No free X display")?;
     let mut cookie = [0; 16];
     getrandom::fill(&mut cookie).map_err(|e| anyhow!("No random numbers: {e}"))?;
-    let auth = std::env::temp_dir().join(format!("fshell-{}.xauth", std::process::id()));
+    let auth = std::env::temp_dir().join(format!("fshell-{}-{attempt}.xauth", std::process::id()));
     std::fs::write(&auth, xauth_entry(&cookie)).context("Cannot write the X cookie")?;
 
     let mut command = Command::new(exe);
@@ -122,26 +138,27 @@ async fn start(exe: &Path) -> Result<Server> {
     let job = end_with_fshell(&child).ok();
     let mut server = Server { child, port: 6000 + number, cookie, auth, _job: job };
 
-    let deadline = Instant::now() + READY_TIMEOUT;
+    let mut open_since = None;
     let mut reloads = 0;
     loop {
         let access = access_without_cookie(server.port).await;
         if access == Some(false) {
-            return Ok(server);
+            return Ok(Some(server));
         }
         if let Some(status) = server.child.try_wait()? {
             bail!("VcXsrv ended while starting ({status})");
         }
-        if Instant::now() > deadline {
-            match access {
-                Some(_) => bail!("VcXsrv could not read its cookie file, so it was stopped"),
-                None => bail!("VcXsrv did not start in time"),
-            }
-        }
         if access == Some(true) {
+            let since = *open_since.get_or_insert_with(Instant::now);
+            if since.elapsed() >= OPEN_TIMEOUT {
+                return Ok(None);
+            }
             reloads += 1;
             // Fails while another program holds the file. The next round tries again.
             let _ = mark_changed(&server.auth, reloads);
+        }
+        if Instant::now() >= deadline {
+            bail!("VcXsrv did not start in time");
         }
         sleep(Duration::from_millis(50)).await;
     }
