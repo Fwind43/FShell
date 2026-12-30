@@ -16,7 +16,8 @@
         "width": 1200,
         "height": 760,
         "minWidth": 640,
-        "minHeight": 400
+        "minHeight": 400,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu-rasterization --js-flags=--max-semi-space-size=2"
       }
     ],
     "security": {
