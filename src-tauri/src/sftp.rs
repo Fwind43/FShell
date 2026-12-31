@@ -25,6 +25,8 @@ use crate::session::Session;
 const CHUNK: usize = 256 * 1024;
 const REPORT_EVERY: Duration = Duration::from_millis(100);
 const PART: &str = ".fshell-part";
+/// The most text the editor opens.
+const EDIT_LIMIT: u64 = 2 * 1024 * 1024;
 /// How many files or folders of a tree are worked on at once.
 const PARALLEL: usize = 8;
 
@@ -300,6 +302,87 @@ pub async fn upload(
             Err(anyhow!("Cancelled."))
         }
     }
+}
+
+/// Reads a file for the editor. Only what can be written back unchanged is accepted.
+pub async fn read_text(sftp: &SftpSession, path: &str) -> Result<String> {
+    // Opening a pipe or a device could wait forever.
+    let kind = sftp.metadata(path).await?.permissions.unwrap_or(0) & 0o170000;
+    if kind != 0 && kind != 0o100000 {
+        bail!("{path} is not a file.");
+    }
+    let mut bytes = Vec::new();
+    let file = sftp.open(path).await?;
+    file.take(EDIT_LIMIT + 1).read_to_end(&mut bytes).await?;
+    if bytes.len() as u64 > EDIT_LIMIT {
+        bail!("{path} is larger than 2 MB. Download it to edit it.");
+    }
+    if bytes.contains(&0) {
+        bail!("{path} is not a text file.");
+    }
+    String::from_utf8(bytes)
+        .map_err(|_| anyhow!("{path} is not UTF-8 text. Download it to edit it."))
+}
+
+/// Saves a file from the editor. With `before`, it must still hold that text.
+pub async fn write_text(
+    sftp: &SftpSession,
+    path: &str,
+    before: Option<&str>,
+    text: &str,
+) -> Result<()> {
+    if let Some(before) = before {
+        if !sftp.try_exists(path).await? || read_text(sftp, path).await? != before {
+            bail!("{path} changed on the server since it was opened.");
+        }
+    }
+    let Ok(meta) = sftp.metadata(path).await else {
+        return write_all(sftp.create(path).await?, text).await;
+    };
+    // Replace what a link points to, not the link itself.
+    let target = sftp
+        .canonicalize(path)
+        .await?
+        .into_string()
+        .map_err(|_| anyhow!("The file name is not UTF-8"))?;
+    let part = format!("{target}{PART}");
+    if let Ok(file) = sftp.create(&part).await {
+        if keep_owner(sftp, &part, &meta).await.is_ok() {
+            if let Err(error) = write_all(file, text).await {
+                let _ = sftp.remove_file(&part).await;
+                return Err(error);
+            }
+            if matches!(sftp.posix_rename(&part, &target).await, Ok(true)) {
+                return Ok(());
+            }
+        }
+        let _ = sftp.remove_file(&part).await;
+    }
+    // The folder is read-only, or a new file would get another owner.
+    write_all(sftp.create(&target).await?, text).await
+}
+
+async fn write_all(mut file: impl AsyncWrite + Unpin, text: &str) -> Result<()> {
+    file.write_all(text.as_bytes()).await?;
+    file.shutdown().await?;
+    Ok(())
+}
+
+/// Gives a new file the owner and mode of the one it replaces.
+async fn keep_owner(sftp: &SftpSession, part: &str, old: &FileAttributes) -> Result<()> {
+    let new = sftp.metadata(part).await?;
+    if (new.uid, new.gid) != (old.uid, old.gid) {
+        let mut attrs = FileAttributes::empty();
+        attrs.uid = old.uid;
+        attrs.gid = old.gid;
+        sftp.set_metadata(part, attrs).await?;
+    }
+    if let Some(mode) = old.permissions {
+        let mut attrs = FileAttributes::empty();
+        attrs.permissions = Some(mode & 0o7777);
+        sftp.set_metadata(part, attrs).await?;
+    }
+    Ok(())
 }
 
 /// What copying a folder involves, found before anything is written.

@@ -3,6 +3,7 @@ import { basename, join as joinLocal } from "@tauri-apps/api/path";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as pick, save } from "@tauri-apps/plugin-dialog";
 import { $, ask, menu } from "./dom";
+import { edit } from "./edit";
 import { errorText, t } from "./i18n";
 import { icon } from "./icons";
 import { mobile } from "./platform";
@@ -74,6 +75,20 @@ async function change(command: string, args: Record<string, unknown>): Promise<v
   if (failure !== undefined && id === from) say(errorText(failure), true);
 }
 
+async function editFile(name: string): Promise<void> {
+  if (id === undefined) return;
+  const from = id;
+  const where = path;
+  const here = () => id === from && path === where;
+  try {
+    await edit(from, join(name), () => {
+      if (here()) void open(where);
+    });
+  } catch (error) {
+    if (here()) say(errorText(error), true);
+  }
+}
+
 async function rename(name: string): Promise<void> {
   const from = join(name);
   const to = await ask(t("Rename {}", name), t("Rename"), name);
@@ -129,6 +144,7 @@ function row(entry: Entry): HTMLButtonElement {
   // Placed first by the style sheet.
   el.append(icon(entry.dir ? "folder" : "file"));
   const actions = (x: number, y: number) => menu(x, y, [
+    ...(entry.dir ? [] : [[t("Edit"), () => void editFile(entry.name)] as [string, () => void]]),
     [t("Download"), () => void download(entry)],
     [t("Rename"), () => void rename(entry.name)],
     [t("Delete"), () => void remove(entry)],
@@ -137,6 +153,12 @@ function row(entry: Entry): HTMLButtonElement {
     if (entry.dir) return void open(join(entry.name));
     const box = el.getBoundingClientRect();
     actions(box.left + 12, box.bottom);
+  };
+  el.ondblclick = () => {
+    if (entry.dir) return;
+    // Each click opened a menu. The first one is closed but may not be removed yet.
+    document.querySelector<HTMLElement>(".menu:popover-open")?.hidePopover();
+    void editFile(entry.name);
   };
   el.oncontextmenu = (e) => {
     e.preventDefault();

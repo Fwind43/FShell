@@ -310,6 +310,25 @@ fn list_forwards(app: State<'_, App>, id: u32) -> Vec<forward::Listed> {
 }
 
 #[tauri::command]
+async fn read_text(app: State<'_, App>, id: u32, path: String) -> Result<String, String> {
+    sftp::read_text(&*files(&app, id).await?, &path).await.map_err(text)
+}
+
+#[tauri::command]
+async fn write_text(
+    app: State<'_, App>,
+    id: u32,
+    path: String,
+    before: Option<String>,
+    content: String,
+) -> Result<(), String> {
+    let sftp = files(&app, id).await?;
+    sftp::write_text(&sftp, &path, before.as_deref(), &content)
+        .await
+        .map_err(text)
+}
+
+#[tauri::command]
 async fn make_dir(app: State<'_, App>, id: u32, path: String) -> Result<(), String> {
     files(&app, id).await?.create_dir(path).await.map_err(text)
 }
@@ -410,6 +429,8 @@ pub fn run() {
             import_sessions,
             delete_profile,
             list_files,
+            read_text,
+            write_text,
             make_dir,
             rename_file,
             remove_file,
