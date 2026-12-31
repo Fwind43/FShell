@@ -20,6 +20,7 @@ interface Profile {
   hasPassphrase: boolean;
   serial: SerialOptions | null;
   telnet: boolean;
+  rdp: boolean;
   forwards: unknown[];
   jumps: Jump[];
 }
@@ -35,11 +36,13 @@ let editing: Profile | undefined;
 /** What the editor was filled from, also when that makes a copy. */
 let source: Profile | undefined;
 
-const address = ({ serial, telnet, user, host, port }: Profile) =>
-  serial ? `${serial.path} ${serial.baud}` : `${telnet ? "telnet " : user && `${user}@`}${host}:${port}`;
+const address = ({ serial, telnet, rdp, user, host, port }: Profile) =>
+  serial
+    ? `${serial.path} ${serial.baud}`
+    : `${telnet ? "telnet " : rdp ? "rdp " : ""}${!telnet && user ? `${user}@` : ""}${host}:${port}`;
 
 async function connect(profile: Profile): Promise<void> {
-  const { id, name, host, port, keyPath, x11, serial, telnet, jumps } = profile;
+  const { id, name, host, port, keyPath, x11, serial, telnet, rdp, jumps } = profile;
   if (serial) return void new Tab({ kind: "serial", options: serial }, name);
   if (telnet) return void new Tab({ kind: "telnet", options: { host, port } }, name);
   // Imported sessions may lack the user. It is kept for the next time.
@@ -53,6 +56,7 @@ async function connect(profile: Profile): Promise<void> {
     }
     void refresh();
   }
+  if (rdp) return void new Tab({ kind: "rdp", options: { host, port, user, jumps }, profile: id }, name);
   new Tab({ kind: "ssh", options: { host, port, user, keyPath: keyPath ?? undefined, x11, jumps }, profile: id }, name);
 }
 
@@ -73,7 +77,7 @@ function mark(): void {
     const el = list.querySelector<HTMLElement>(`.profile[data-id="${CSS.escape(profile.id)}"]`);
     if (!el) continue;
     const on = live.some((target) => {
-      if (target.kind === "ssh") return target.profile === profile.id;
+      if (target.kind === "ssh" || target.kind === "rdp") return target.profile === profile.id;
       if (target.kind === "serial") return target.options.path === profile.serial?.path;
       return target.kind === "telnet" && profile.telnet && target.options.host === profile.host && target.options.port === profile.port;
     });
@@ -140,7 +144,7 @@ function row(profile: Profile): HTMLElement {
     if (e.detail < 2) connect(profile);
   };
   open.title = address(profile);
-  open.prepend(icon(profile.serial ? "serial" : "server"));
+  open.prepend(icon(profile.serial ? "serial" : profile.rdp ? "desktop" : "server"));
   el.dataset.id = profile.id;
   const actions = (x: number, y: number) =>
     menu(x, y, [
@@ -239,6 +243,7 @@ function edit(profile?: Profile, copy = false): void {
       for (const [name, value] of Object.entries(profile.serial)) field(name).value = String(value);
     } else {
       if (profile.telnet) field("protocol").value = "telnet";
+      if (profile.rdp) field("protocol").value = "rdp";
       field("port").value = String(profile.port);
     }
     field("keyPath").value = profile.keyPath ?? "";
@@ -257,9 +262,10 @@ function edit(profile?: Profile, copy = false): void {
 function showProtocol(): void {
   const protocol = field("protocol").value;
   const serial = protocol === "serial";
+  const rdp = protocol === "rdp";
   const shown = [
     ["host-fields", !serial],
-    ["ssh-fields", protocol === "ssh"],
+    ["ssh-fields", protocol === "ssh" || rdp],
     ["telnet-fields", protocol === "telnet"],
     ["serial-fields", serial],
   ] as const;
@@ -267,6 +273,9 @@ function showProtocol(): void {
     const fields = $<HTMLFieldSetElement>(id);
     fields.disabled = fields.hidden = !on;
   }
+  $("key-field").hidden = $("x11-field").hidden = rdp;
+  // Connecting asks for it.
+  field("user").required = !rdp;
   field("name").placeholder = serial ? t("Serial port") : protocol === "telnet" ? t("Host") : "user@host";
   field(serial ? "path" : "host").focus();
   if (!serial) return;
@@ -279,8 +288,9 @@ function showProtocol(): void {
 // The usual port follows the protocol, one typed by hand stays.
 field("protocol").addEventListener("change", () => {
   const port = field("port");
-  const telnet = field("protocol").value === "telnet";
-  if (port.value === (telnet ? "22" : "23")) port.value = telnet ? "23" : "22";
+  const usual: Record<string, string> = { ssh: "22", telnet: "23", rdp: "3389" };
+  const next = usual[field("protocol").value];
+  if (next && Object.values(usual).includes(port.value)) port.value = next;
 });
 
 form.onsubmit = async (e) => {
@@ -296,24 +306,26 @@ form.onsubmit = async (e) => {
     flow: text("flow"),
   };
   const telnet = field("protocol").value === "telnet";
-  const ssh = !serial && !telnet;
+  const rdp = field("protocol").value === "rdp";
+  const ssh = !serial && !telnet && !rdp;
   const profile: Profile = {
     id: editing?.id ?? crypto.randomUUID(),
-    name: text("name") || (serial ? serial.path : telnet ? host : `${text("user")}@${host}`),
+    name: text("name") || (serial ? serial.path : telnet || !text("user") ? host : `${text("user")}@${host}`),
     group: text("group"),
     host: serial ? "" : host,
     port: serial ? 0 : Number(text("port")),
-    user: ssh ? text("user") : "",
+    user: ssh || rdp ? text("user") : "",
     keyPath: (ssh && text("keyPath")) || null,
     x11: ssh && field("x11").checked,
     hasPassword: false,
     hasPassphrase: false,
     serial,
     telnet,
+    rdp,
     forwards: source?.forwards ?? [],
-    jumps: ssh ? readJumps() : [],
+    jumps: ssh || rdp ? readJumps() : [],
   };
-  const password = !ssh || field("forget").checked ? "" : field("password").value || null;
+  const password = !(ssh || rdp) || field("forget").checked ? "" : field("password").value || null;
   try {
     await invoke("save_profile", { profile, password });
   } catch (error) {

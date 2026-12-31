@@ -6,7 +6,7 @@ import { followForwards, forwardsChanged } from "./forwards";
 import { icon } from "./icons";
 import { onLook } from "./look";
 import { mobile } from "./platform";
-import { type SessionEvent, type Target, TerminalSession } from "./session";
+import { type SessionEvent, type Target, newSession, type Session } from "./session";
 
 export type Direction = "row" | "column";
 
@@ -27,7 +27,7 @@ document.addEventListener("language", () => tabs.forEach((tab) => tab.sync()));
 
 class Pane {
   readonly element = document.createElement("section");
-  session?: TerminalSession;
+  session?: Session;
   ended = false;
   waiting = false;
   connected = false;
@@ -54,11 +54,11 @@ class Pane {
   }
 
   get receives(): boolean {
-    return multi && this.included.checked && this.state === "connected";
+    return multi && this.target.kind !== "rdp" && this.included.checked && this.state === "connected";
   }
 
   sync(): void {
-    this.bar.hidden = !multi;
+    this.bar.hidden = !multi || this.target.kind === "rdp";
     this.bar.title = t("Receives what you type in the other terminals");
     this.caption.textContent = this.tab.title;
     this.element.classList.toggle("excluded", multi && !this.included.checked);
@@ -71,11 +71,11 @@ class Pane {
     this.clearNotice();
     this.ended = false;
     this.connected = false;
-    const session = new TerminalSession();
+    const session = newSession(this.target);
     this.session = session;
     const others = () => (this.receives ? openPanes().filter((pane) => pane !== this && pane.receives) : []);
     session.onTyped = (text) => others().forEach((pane) => pane.session?.receive(text));
-    session.bracketed = () => [this, ...others()].every((pane) => pane.session?.term.modes.bracketedPasteMode);
+    session.bracketed = () => [this, ...others()].every((pane) => pane.session?.term?.modes.bracketedPasteMode);
     this.element.prepend(session.element);
     activate(this.tab);
     session
@@ -83,13 +83,13 @@ class Pane {
         if (this.session === session) this.onEvent(event);
       })
       .catch((error) => this.onEvent({ type: "exit", message: String(error), code: null }));
-    session.term.focus();
+    session.focus();
   }
 
   focus(): void {
     const control = this.notice?.querySelector<HTMLElement>("input, button");
     if (control) control.focus();
-    else this.session?.term.focus();
+    else this.session?.focus();
   }
 
   get state(): "waiting" | "ended" | "connected" | "connecting" {
@@ -163,7 +163,7 @@ class Pane {
     const keep = document.createElement("input");
     keep.type = "checkbox";
     if (remember) {
-      const saved = this.target.kind === "ssh" && this.target.profile;
+      const saved = (this.target.kind === "ssh" || this.target.kind === "rdp") && this.target.profile;
       const label = document.createElement("label");
       label.className = "check";
       label.append(keep, saved ? errorText(remember) : t("{} and save this session", errorText(remember)));
@@ -172,18 +172,22 @@ class Pane {
     const finish = (answer: string[] | null) => {
       this.clearNotice();
       session.respond(answer, keep.checked);
-      session.term.focus();
+      session.focus();
     };
     form.onsubmit = (e) => {
       e.preventDefault();
       finish(inputs.map((input) => input.value));
     };
-    form.append(button(submit), button(t("Cancel"), () => finish(null)));
+    const answers = document.createElement("span");
+    answers.className = "answers";
+    const cancel = button(t("Cancel"), () => finish(null));
+    answers.append(button(submit), cancel);
+    form.append(answers);
     // Answering must be deliberate, so a host key question focuses Cancel.
     this.waiting = true;
     this.tab.sync();
     if (active === this.tab && this.tab.current === this) {
-      (inputs[0] ?? (form.lastElementChild as HTMLElement)).focus();
+      (inputs[0] ?? cancel).focus();
     }
   }
 
@@ -227,7 +231,7 @@ export class Tab {
     this.closer.className = "close";
     const kind = document.createElement("span");
     kind.className = "kind";
-    kind.append(icon(target.kind === "local" ? "terminal" : target.kind === "serial" ? "serial" : "server"));
+    kind.append(icon(target.kind === "local" ? "terminal" : target.kind === "serial" ? "serial" : target.kind === "rdp" ? "desktop" : "server"));
     this.head.append(kind, this.label, this.closer);
     this.head.onauxclick = (e) => {
       if (e.button === 1) this.close();
@@ -339,7 +343,7 @@ export class Tab {
 
   reveal(): void {
     this.view.hidden = false;
-    for (const { session } of this.panes) if (session?.term.element) session.show();
+    for (const { session } of this.panes) if (session?.opened) session.show();
   }
 
   show(focus: boolean): void {

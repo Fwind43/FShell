@@ -7,6 +7,7 @@ import { handleClipboard } from "./clipboard";
 import { terminalLook } from "./look";
 import { withCtrl } from "./ctrl";
 import { FolderWatch } from "./cwd";
+import { DesktopView } from "./desktop";
 import { changed } from "./dom";
 import { mobile } from "./platform";
 
@@ -44,7 +45,17 @@ export interface TelnetOptions {
   port: number;
 }
 
+export interface RdpOptions {
+  host: string;
+  port: number;
+  /** May be written as DOMAIN\user. */
+  user: string;
+  password?: string;
+  jumps?: Jump[];
+}
+
 export type Target =
+  | { kind: "rdp"; options: RdpOptions; profile?: string }
   | { kind: "serial"; options: SerialOptions }
   | { kind: "telnet"; options: TelnetOptions }
   | { kind: "local"; shell?: string }
@@ -67,23 +78,82 @@ const pasted = /^\x1b\[200~([^]*)\x1b\[201~$/;
 const cursorKey = /^\x1b[[O]([A-DFH])$/;
 const mouseReport = /^\x1b\[(?:<|M)/;
 
-export class TerminalSession {
+/** What a pane needs from a session, whether it shows a terminal or a remote desktop. */
+export abstract class Session {
   /** Called with what the user typed or pasted, but not with replies of the terminal itself. */
   onTyped?: (text: string) => void;
   /** Whether everything that gets text pasted here supports bracketed paste. */
-  bracketed = () => this.term.modes.bracketedPasteMode;
+  bracketed = () => false;
   readonly id = nextId++;
   readonly element = document.createElement("div");
-  readonly term: Terminal;
-  readonly search = new SearchAddon();
+  readonly term?: Terminal;
+  readonly search?: SearchAddon;
+  private queue: Uint8Array[] = [];
+  private sending = false;
+
+  /** Columns and rows, or pixels. */
+  abstract readonly size: { cols: number; rows: number };
+  /** Whether it can be shown already. */
+  abstract readonly opened: boolean;
+  /** The element must already be in the document and visible. */
+  abstract start(target: Target, onEvent: (event: SessionEvent) => void): Promise<void>;
+  abstract show(): void;
+  abstract hide(): void;
+  abstract focus(): void;
+  restyle(): void {}
+  /** Takes what was typed in another terminal. */
+  receive(_text: string): void {}
+
+  respond(answer: string[] | null, remember: boolean): void {
+    void invoke("respond", { id: this.id, answer, remember });
+  }
+
+  dispose(): void {
+    void invoke("close", { id: this.id });
+    this.element.remove();
+  }
+
+  protected send(bytes: Uint8Array): void {
+    this.queue.push(bytes);
+    if (!this.sending) void this.flush();
+  }
+
+  /** One request at a time: concurrent ones could arrive out of order. */
+  private async flush(): Promise<void> {
+    this.sending = true;
+    try {
+      while (this.queue.length > 0) {
+        const parts = this.queue.splice(0);
+        const body = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+        let at = 0;
+        for (const part of parts) {
+          body.set(part, at);
+          at += part.length;
+        }
+        await invoke("write", body, { headers: { id: String(this.id) } });
+      }
+    } catch (error) {
+      console.error("Input was not delivered", error);
+    } finally {
+      this.sending = false;
+    }
+  }
+}
+
+export const newSession = (target: Target): Session =>
+  target.kind === "rdp" ? new DesktopSession() : new TerminalSession();
+
+class TerminalSession extends Session {
+  override bracketed = () => this.term.modes.bracketedPasteMode;
+  override readonly term: Terminal;
+  override readonly search = new SearchAddon();
   private readonly fit = new FitAddon();
   private readonly observer = new ResizeObserver(() => this.refit());
   private webgl?: WebglAddon;
-  private queue: Uint8Array[] = [];
-  private sending = false;
   private folder?: FolderWatch;
 
   constructor() {
+    super();
     this.element.className = "terminal";
     this.term = new Terminal({ ...terminalLook(), scrollback: 10_000 });
     this.term.loadAddon(this.fit);
@@ -106,7 +176,18 @@ export class TerminalSession {
     });
   }
 
-  /** The element must already be in the document and visible. */
+  get size() {
+    return { cols: this.term.cols, rows: this.term.rows };
+  }
+
+  get opened(): boolean {
+    return !!this.term.element;
+  }
+
+  focus(): void {
+    this.term.focus();
+  }
+
   async start(target: Target, onEvent: (event: SessionEvent) => void): Promise<void> {
     this.term.open(this.element);
     if (!mobile) handleClipboard(this.term, this.element, () => this.bracketed());
@@ -156,20 +237,15 @@ export class TerminalSession {
     this.element.hidden = true;
   }
 
-  respond(answer: string[] | null, remember: boolean): void {
-    void invoke("respond", { id: this.id, answer, remember });
-  }
-
-  dispose(): void {
-    void invoke("close", { id: this.id });
+  override dispose(): void {
     this.folder?.dispose();
     this.observer.disconnect();
     this.dropWebgl();
     this.term.dispose();
-    this.element.remove();
+    super.dispose();
   }
 
-  restyle(): void {
+  override restyle(): void {
     Object.assign(this.term.options, terminalLook());
     this.refit();
   }
@@ -184,7 +260,7 @@ export class TerminalSession {
   }
 
   /** Takes what was typed in another terminal, in the form the program running in this one asked for. */
-  receive(text: string): void {
+  override receive(text: string): void {
     const { applicationCursorKeysMode, bracketedPasteMode } = this.term.modes;
     const paste = pasted.exec(text);
     const key = cursorKey.exec(text);
@@ -198,30 +274,72 @@ export class TerminalSession {
     if (text.includes("\r")) this.folder?.entered();
     this.send(encoder.encode(text));
   }
+}
 
-  private send(bytes: Uint8Array): void {
-    this.queue.push(bytes);
-    if (!this.sending) void this.flush();
+class DesktopSession extends Session {
+  readonly opened = true;
+  private readonly view = new DesktopView(this.element, (bytes) => this.send(bytes));
+  private readonly observer = new ResizeObserver(() => this.refit());
+  private timer?: number;
+  private asked = "";
+
+  constructor() {
+    super();
+    this.element.className = "terminal desktop";
   }
 
-  /** One request at a time: concurrent ones could arrive out of order. */
-  private async flush(): Promise<void> {
-    this.sending = true;
-    try {
-      while (this.queue.length > 0) {
-        const parts = this.queue.splice(0);
-        const body = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-        let at = 0;
-        for (const part of parts) {
-          body.set(part, at);
-          at += part.length;
-        }
-        await invoke("write", body, { headers: { id: String(this.id) } });
-      }
-    } catch (error) {
-      console.error("Input was not delivered", error);
-    } finally {
-      this.sending = false;
-    }
+  get size() {
+    const { width, height } = this.view.canvas;
+    return { cols: width, rows: height };
+  }
+
+  async start(target: Target, onEvent: (event: SessionEvent) => void): Promise<void> {
+    if (target.kind !== "rdp") return;
+    const size = this.view.wanted;
+    this.asked = `${size.cols} ${size.rows}`;
+    this.show();
+    const data = new Channel<ArrayBuffer>();
+    data.onmessage = (chunk) => {
+      const { width, height } = this.view.canvas;
+      this.view.receive(chunk);
+      if (width !== this.view.canvas.width || height !== this.view.canvas.height) changed();
+    };
+    const events = new Channel<SessionEvent>();
+    events.onmessage = onEvent;
+    const { options, profile = null } = target;
+    await invoke("open_rdp", { id: this.id, ...size, data, events, options, profile });
+  }
+
+  show(): void {
+    this.element.hidden = false;
+    this.observer.observe(this.element);
+  }
+
+  hide(): void {
+    this.observer.disconnect();
+    this.element.hidden = true;
+  }
+
+  focus(): void {
+    this.view.canvas.focus();
+  }
+
+  override dispose(): void {
+    clearTimeout(this.timer);
+    this.observer.disconnect();
+    super.dispose();
+  }
+
+  /** The picture follows at once. The server is asked for a new size only when dragging pauses. */
+  private refit(): void {
+    this.view.layout();
+    clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => {
+      const size = this.view.wanted;
+      const asked = `${size.cols} ${size.rows}`;
+      if (!size.cols || !size.rows || asked === this.asked) return;
+      this.asked = asked;
+      void invoke("resize", { id: this.id, ...size });
+    }, 200);
   }
 }

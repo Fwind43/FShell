@@ -50,6 +50,9 @@ pub struct SshOptions {
     /// The saved secrets of `jumps`, in the same order.
     #[serde(skip)]
     pub jump_secrets: Vec<Learned>,
+    /// Set when this stands for a remote desktop, whose secrets are kept apart.
+    #[serde(skip)]
+    pub rdp: bool,
 }
 
 impl SshOptions {
@@ -71,6 +74,7 @@ impl SshOptions {
             forwards: Vec::new(),
             jumps: Vec::new(),
             jump_secrets: Vec::new(),
+            rdp: false,
         }
     }
 }

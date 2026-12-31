@@ -232,7 +232,7 @@ pub async fn run(
     let connect = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((opts.host.as_str(), opts.port)));
     let stream = tokio::select! {
         r = connect => r
-            .context("The server did not answer in time.")?
+            .context("The server did not answer in time")?
             .with_context(|| format!("Could not connect to {}:{}", opts.host, opts.port))?,
         _ = session.closed() => return Ok(None),
     };

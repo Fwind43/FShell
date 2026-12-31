@@ -42,6 +42,9 @@ pub struct Profile {
     /// Telnet sessions use only `host` and `port`.
     #[serde(default)]
     pub telnet: bool,
+    /// Remote desktop sessions use the address, the user and the jump hosts.
+    #[serde(default)]
+    pub rdp: bool,
     /// Opened on every connection. Once saved, only `set_forwards` changes them.
     #[serde(default)]
     pub forwards: Vec<Forward>,
@@ -188,6 +191,7 @@ impl Profiles {
                         == (&new.name, &new.group, &new.host, new.port)
                         && (new.user.is_empty() || old.user == new.user)
                         && old.telnet == new.telnet
+                        && old.rdp == new.rdp
                         && old.serial.as_ref().map(|s| &s.path)
                             == new.serial.as_ref().map(|s| &s.path)
                 };
@@ -237,6 +241,7 @@ impl Profiles {
             all.iter().any(|p| {
                 p.id == id
                     && p.has_password
+                && p.rdp == to.rdp
                     && p.host == to.host
                     && p.port == to.port
                     && p.user == to.user
@@ -346,6 +351,7 @@ impl Profiles {
             let mut fitting = all.iter().filter(|p| {
                 p.serial.is_none()
                     && !p.telnet
+                    && p.rdp == to.rdp
                     && p.host == to.host
                     && p.port == to.port
                     && p.user == to.user
@@ -374,6 +380,7 @@ impl Profiles {
             has_passphrase: false,
             serial: None,
             telnet: false,
+            rdp: to.rdp,
             forwards: Vec::new(),
             jumps: to
                 .jumps
@@ -406,6 +413,7 @@ mod tests {
             has_passphrase: false,
             serial: None,
             telnet: false,
+            rdp: false,
             forwards: Vec::new(),
             jumps: Vec::new(),
         }
@@ -437,6 +445,7 @@ mod tests {
             forwards: Vec::new(),
             jumps: vec![jump],
             jump_secrets: Vec::new(),
+            rdp: false,
         };
         assert_eq!(store.home_for(None, &to).unwrap().id, "a");
         to.jumps[0].host = "other".into();
@@ -508,6 +517,7 @@ mod tests {
             forwards: Vec::new(),
             jumps: Vec::new(),
             jump_secrets: Vec::new(),
+            rdp: false,
         };
         // Remembering reuses the session that fits and never one that points elsewhere.
         assert_eq!(store.home_for(Some("a"), &to).unwrap().id, "a");

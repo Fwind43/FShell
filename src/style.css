@@ -165,6 +165,7 @@ header {
 .notice.error { border-top-color: var(--danger); }
 .notice p { flex: 1 1 320px; margin: 0; overflow-wrap: anywhere; user-select: text; white-space: pre-line; }
 .notice label { display: flex; align-items: center; gap: 6px; }
+.notice .answers { display: flex; gap: 8px; margin-left: auto; }
 
 .view, .split { display: flex; min-width: 0; min-height: 0; }
 .view { height: 100%; }
@@ -192,6 +193,8 @@ header {
 .cast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .current > .cast { font-weight: 600; }
 .excluded > .cast { border-top-color: var(--line); background: var(--bar); color: var(--muted); }
+.terminal.desktop { display: grid; place-content: center; margin: 0; overflow: hidden; }
+.desktop > canvas { outline: none; }
 .excluded > .terminal { opacity: 0.6; }
 .excluded.current > .terminal { opacity: 1; }
 

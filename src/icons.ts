@@ -7,6 +7,7 @@ const paths = {
   more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
   terminal: "M2 3h12v10H2zM4.5 6l2 2-2 2M8.5 10h3",
   server: "M2.5 2.5h11v4.5h-11zM2.5 9h11v4.5h-11zM5 4.75h.01M5 11.25h.01",
+  desktop: "M2 3h12v8.5h-12zM8 11.5v2.5M5 14h6",
   serial: "M5 2v3M11 2v3M3.5 5h9v3a4.5 4.5 0 0 1-9 0zM8 12.5V15",
   folder: "M2 4h4l1.5 2H14v7H2z",
   file: "M4 2h5l3 3v9H4zM9 2v3h3",

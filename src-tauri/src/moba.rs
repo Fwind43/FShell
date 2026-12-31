@@ -80,6 +80,7 @@ fn session(
         has_passphrase: false,
         serial: None,
         telnet: false,
+        rdp: false,
         forwards: Vec::new(),
         jumps: Vec::new(),
     };
@@ -127,6 +128,21 @@ fn session(
             }
             None => "serial",
         },
+        "4" if !field(1).is_empty() => {
+            profile.rdp = true;
+            profile.host = field(1).into();
+            profile.port = field(2).parse().unwrap_or(3389);
+            profile.user = match field(3) {
+                "<default>" => String::new(),
+                user => user.into(),
+            };
+            profile.jumps = gateways([13, 14, 15, 18].map(field), home);
+            if !field(20).is_empty() {
+                let name = profile.name.clone();
+                report.incomplete.push(Remark { name, about: "gateway" });
+            }
+            return Some(profile);
+        }
         "1" if !field(1).is_empty() => {
             profile.telnet = true;
             profile.host = field(1).into();
@@ -239,12 +255,31 @@ mod tests {
         let (all, report) = read(concat!(
             "[Bookmarks]\n",
             "far=#109#0%h%22%u%%-1%-1%ls__PTVIRG__pwd%jump%22%me%0%0%0%%%-1%0%0%2%p%1080%#f\n",
-            "desk=#91#4%h%3389%u%#f\n",
+            "desk=#91#4%%3389%u%#f\n",
         ));
         assert_eq!(all.len(), 1);
         let about: Vec<_> = report.incomplete.iter().map(|r| r.about).collect();
         assert_eq!(about, ["proxy", "command"]);
         assert_eq!(report.skipped, [Remark { name: "desk".into(), about: "RDP" }]);
+    }
+
+    #[test]
+    fn remote_desktops_are_read() {
+        let (all, report) = read(concat!(
+            "[Bookmarks]\n",
+            "desk=#91#4%h%3390%DOM\\u%0%0%0%0%-1%0%0%-1%0%gw%2222%me%0%0%C:\\k%0%%#f\n",
+            "far=#91#4%h%%<default>%0%0%0%0%-1%0%0%-1%0%%%%0%0%%0%rdgw%#f\n",
+        ));
+        assert!(all.iter().all(|p| p.rdp && !p.telnet && p.serial.is_none()));
+        assert_eq!((all[0].host.as_str(), all[0].port), ("h", 3390));
+        assert_eq!(all[0].user, "DOM\\u");
+        let jump = &all[0].jumps[0];
+        assert_eq!((jump.host.as_str(), jump.port, jump.user.as_str()), ("gw", 2222, "me"));
+        assert_eq!(jump.key_path.as_deref(), Some("C:\\k"));
+        assert_eq!((all[1].port, all[1].user.as_str()), (3389, ""));
+        assert!(all[1].jumps.is_empty());
+        assert_eq!(report.incomplete, [Remark { name: "far".into(), about: "gateway" }]);
+        assert!(report.skipped.is_empty());
     }
 
     #[test]

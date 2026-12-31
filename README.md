@@ -7,8 +7,9 @@ A fast, free and open source SSH client and terminal, built with Tauri, Rust and
 ## Features
 
 - **Terminals**: local shell, SSH, Telnet and serial port, in tabs and split panes, drawn with WebGL
+- **Remote desktop**: RDP sessions open in a tab, follow the size of the pane and can go through jump hosts. Sign-in uses NTLM only (no Kerberos), RD Gateway is not supported, and so far it has been tested only against a small test server, not a real Windows machine
 - **Sessions**: saved and grouped in the sidebar
-- **Moving from MobaXterm**: import the SSH, SFTP, Telnet and serial sessions of a `.mxtsessions` export with their folders. Passwords are not imported, SSH gateways become jump hosts, and sessions that used a proxy or a start command are listed for you to check
+- **Moving from MobaXterm**: import the SSH, SFTP, Telnet, RDP and serial sessions of a `.mxtsessions` export with their folders. Passwords are not imported, SSH gateways become jump hosts, and sessions that used a proxy or a start command are listed for you to check
 - **Jump hosts**: reach a server through one or more other SSH servers, each with its own user, key and remembered password
 - **Type in all terminals**: one button shows every open terminal side by side and sends what you type or paste to all of them. Clear the box above a terminal to leave it out
 - **Mouse copy and paste**: selecting text copies it and the right button pastes. Several lines ask first when the shell would run each one at once. In programs that use the mouse, hold `Shift` and right click to paste

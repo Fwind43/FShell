@@ -4,6 +4,7 @@ mod hostkeys;
 mod local;
 mod moba;
 mod profiles;
+mod rdp;
 mod serial;
 mod session;
 mod sftp;
@@ -129,6 +130,24 @@ fn list_serial_ports() -> Result<Vec<String>, String> {
     serial::ports().map_err(|e| format!("{e:#}"))
 }
 
+/// Stores what the user chose to remember once the login has worked.
+fn keep_secrets(
+    store: Arc<Profiles>,
+    origin: Option<String>,
+    to: SshOptions,
+    page: Arc<Session>,
+) -> impl FnOnce(Vec<ssh::Learned>) + Send {
+    move |learned| {
+        tauri::async_runtime::spawn(async move {
+            let work = move || store.remember(origin.as_deref(), &to, learned);
+            page.emit(match blocking(work).await {
+                Ok(profile) => Event::Remembered { profile },
+                Err(message) => Event::NotRemembered { message },
+            });
+        });
+    }
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 fn open_ssh(
@@ -168,18 +187,60 @@ fn open_ssh(
                 Err(e) => eprintln!("{e}"),
             }
         }
-        let (to, page) = (options.clone(), shell.clone());
-        let remember = move |learned| {
-            tauri::async_runtime::spawn(async move {
-                let work = move || store.remember(origin.as_deref(), &to, learned);
-                page.emit(match blocking(work).await {
-                    Ok(profile) => Event::Remembered { profile },
-                    Err(message) => Event::NotRemembered { message },
-                });
-            });
-        };
+        let remember = keep_secrets(store, origin, options.clone(), shell.clone());
         let out = data_sink(data);
         ssh::run(shell, cmds, hosts, options, cols, rows, out, remember).await
+    };
+    supervise(handle, id, session, work);
+}
+
+/// `cols` and `rows` are the size of the picture in pixels.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn open_rdp(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: u32,
+    mut options: rdp::RdpOptions,
+    profile: Option<String>,
+    cols: u16,
+    rows: u16,
+    data: Channel<InvokeResponseBody>,
+    events: Channel<Event>,
+) {
+    let (session, cmds) = register(&app, id, events);
+    let hosts = app.hosts.clone();
+    let profiles = app.profiles.clone();
+    let shell = session.clone();
+    let work = async move {
+        let (store, origin) = (profiles.clone(), profile.clone());
+        let place = options.place();
+        if let Some(profile) = profile {
+            let to = place.clone();
+            // A locked credential store must not block the login: the user is asked instead.
+            let read = move || {
+                Ok((
+                    profiles.password(&profile, &to)?,
+                    profiles.jump_secrets(&profile, &to)?,
+                ))
+            };
+            match blocking(read).await {
+                Ok((password, jump_secrets)) => {
+                    options.password = password;
+                    options.jump_secrets = jump_secrets;
+                }
+                Err(e) => eprintln!("{e}"),
+            }
+        }
+        let remember = keep_secrets(store, origin, place, shell.clone());
+        let out = data_sink(data);
+        // On a thread of its own: decoding is heavy, and the login of IronRDP is not provably `Send`.
+        let run = move || {
+            tauri::async_runtime::block_on(rdp::run(
+                shell, cmds, hosts, options, cols, rows, out, remember,
+            ))
+        };
+        blocking(run).await.map_err(anyhow::Error::msg)
     };
     supervise(handle, id, session, work);
 }
@@ -446,6 +507,7 @@ pub fn run() {
             open_ssh,
             open_serial,
             open_telnet,
+            open_rdp,
             list_serial_ports,
             write,
             resize,

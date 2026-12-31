@@ -168,7 +168,8 @@ for (const [name, combo] of shortcuts) {
 window.addEventListener("keydown", (e) => {
   const held = e.ctrlKey || (mac && e.metaKey);
   if (!held || e.altKey || document.querySelector("dialog[open]")) return;
-  const step = { "=": 1, "+": 1, "-": -1, "0": 0 }[e.key];
+  // A remote desktop has its own use for these.
+  const step = e.target instanceof HTMLCanvasElement ? undefined : { "=": 1, "+": 1, "-": -1, "0": 0 }[e.key];
   const run = e.key === "Tab" ? () => cycle(e.shiftKey ? -1 : 1) : step !== undefined ? () => zoom(step) : e.shiftKey ? withShift[e.code] : undefined;
   // Text fields keep their own word selection keys.
   const typing = e.target instanceof HTMLInputElement && e.code.startsWith("Arrow");

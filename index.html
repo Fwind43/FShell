@@ -130,6 +130,7 @@ drwxr-xr-x 2 user 4096 logs
           <select name="protocol">
             <option value="ssh">SSH</option>
             <option value="telnet">Telnet</option>
+            <option value="rdp">RDP</option>
             <option value="serial">Serial</option>
           </select>
         </label>
@@ -145,10 +146,10 @@ drwxr-xr-x 2 user 4096 logs
         <label>Password <input name="password" type="password" autocomplete="new-password" /></label>
         </div>
         <label id="forget-password" class="check"><input name="forget" type="checkbox" /> Forget the saved password and passphrase</label>
-        <label>Private key path <input name="keyPath" /></label>
+        <label id="key-field">Private key path <input name="keyPath" /></label>
         <div id="jumps"></div>
         <button id="add-jump" type="button" title="Connect through another SSH server, also called an SSH gateway">Add jump host (SSH gateway)</button>
-        <label class="check" title="Needs an X server on this computer, such as VcXsrv, Xming or XQuartz"><input name="x11" type="checkbox" /> Forward X11 to this computer</label>
+        <label id="x11-field" class="check" title="Needs an X server on this computer, such as VcXsrv, Xming or XQuartz"><input name="x11" type="checkbox" /> Forward X11 to this computer</label>
         <p class="hint">The password goes to your system credential store, not to a file.</p>
         </fieldset>
         <fieldset id="telnet-fields">
