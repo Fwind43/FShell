@@ -16,6 +16,7 @@ interface Profile {
   keyPath: string | null;
   x11: boolean;
   hasPassword: boolean;
+  hasPassphrase: boolean;
   serial: SerialOptions | null;
   forwards: unknown[];
 }
@@ -62,6 +63,7 @@ function mark(): void {
   }
 }
 document.addEventListener("sessions", mark);
+document.addEventListener("profiles", () => void refresh());
 document.addEventListener("language", render);
 
 export async function refresh(): Promise<void> {
@@ -125,7 +127,7 @@ function row(profile: Profile): HTMLElement {
     menu(x, y, [
       [t("Connect"), () => connect(profile)],
       [t("Edit"), () => edit(profile)],
-      [t("Duplicate"), () => edit({ ...profile, name: t("{} copy", profile.name), hasPassword: false }, true)],
+      [t("Duplicate"), () => edit({ ...profile, name: t("{} copy", profile.name), hasPassword: false, hasPassphrase: false }, true)],
       [t("Delete"), () => menu(x, y, [[t("Delete {}", profile.name), () => void remove(profile)], [t("Keep"), () => {}]])],
     ]);
   const more = button("⋯", () => {
@@ -169,7 +171,7 @@ function edit(profile?: Profile, copy = false): void {
     field("x11").checked = profile.x11;
   }
   field("password").placeholder = t(editing?.hasPassword ? "Saved. Leave empty to keep it" : "Optional, asked when needed");
-  $("forget-password").hidden = !editing?.hasPassword;
+  $("forget-password").hidden = !editing?.hasPassword && !editing?.hasPassphrase;
   const names = [...new Set(profiles.map((p) => p.group).filter(Boolean))];
   $("groups").replaceChildren(...names.map((name) => new Option(name)));
   dialog.showModal();
@@ -214,6 +216,7 @@ form.onsubmit = async (e) => {
     keyPath: (!serial && text("keyPath")) || null,
     x11: !serial && field("x11").checked,
     hasPassword: false,
+    hasPassphrase: false,
     serial,
     forwards: source?.forwards ?? [],
   };

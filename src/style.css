@@ -219,8 +219,8 @@ dialog { width: min(420px, 92vw); padding: 14px 16px; border: 1px solid var(--li
 dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 dialog h2 { margin: 0 0 10px; font-size: 15px; }
 dialog label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; margin-bottom: 8px; }
-dialog label.check { display: flex; align-items: center; gap: 6px; }
-dialog label.check input { height: auto; margin: 0; }
+dialog label.check, .notice label.check { display: flex; align-items: center; gap: 6px; }
+dialog label.check input, .notice label.check input { height: auto; margin: 0; }
 dialog form > p { margin: 0 0 10px; overflow-wrap: anywhere; }
 dialog form > input { width: 100%; }
 dialog .hint { margin: 8px 0; color: var(--muted); }

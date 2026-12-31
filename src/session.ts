@@ -33,7 +33,9 @@ export type SessionEvent =
   | { type: "connected" }
   | { type: "forwards" }
   | { type: "hostKey"; host: string; port: number; algorithm: string; fingerprint: string }
-  | { type: "prompt"; title: string; instructions: string; prompts: { label: string; echo: boolean }[] }
+  | { type: "prompt"; title: string; instructions: string; prompts: { label: string; echo: boolean }[]; remember: string | null }
+  | { type: "remembered"; profile: string }
+  | { type: "notRemembered"; message: string }
   | { type: "exit"; message: string; code: number | null };
 
 // A random start keeps ids unique if the page reloads while sessions run.
@@ -109,8 +111,8 @@ export class TerminalSession {
     this.element.hidden = true;
   }
 
-  respond(answer: string[] | null): void {
-    void invoke("respond", { id: this.id, answer });
+  respond(answer: string[] | null, remember: boolean): void {
+    void invoke("respond", { id: this.id, answer, remember });
   }
 
   dispose(): void {

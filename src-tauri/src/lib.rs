@@ -25,7 +25,7 @@ use tauri::{AppHandle, Manager, State};
 
 use hostkeys::HostKeys;
 use profiles::{Profile, Profiles};
-use session::{Cmd, DataSink, Event, Session};
+use session::{Answer, Cmd, DataSink, Event, Session};
 use ssh::SshOptions;
 
 struct App {
@@ -127,16 +127,37 @@ fn open_ssh(
     let profiles = app.profiles.clone();
     let shell = session.clone();
     let work = async move {
+        let (store, origin) = (profiles.clone(), profile.clone());
         if let Some(profile) = profile {
             options.forwards = profiles.forwards(&profile);
             let to = options.clone();
             // A locked credential store must not block the login: the user is asked instead.
-            match blocking(move || profiles.password(&profile, &to)).await {
-                Ok(password) => options.password = password,
+            let read = move || {
+                Ok((
+                    profiles.password(&profile, &to)?,
+                    profiles.passphrase(&profile, &to)?,
+                ))
+            };
+            match blocking(read).await {
+                Ok((password, passphrase)) => {
+                    options.password = password;
+                    options.passphrase = passphrase;
+                }
                 Err(e) => eprintln!("{e}"),
             }
         }
-        ssh::run(shell, cmds, hosts, options, cols, rows, data_sink(data)).await
+        let (to, page) = (options.clone(), shell.clone());
+        let remember = move |learned| {
+            tauri::async_runtime::spawn(async move {
+                let work = move || store.remember(origin.as_deref(), &to, learned);
+                page.emit(match blocking(work).await {
+                    Ok(profile) => Event::Remembered { profile },
+                    Err(message) => Event::NotRemembered { message },
+                });
+            });
+        };
+        let out = data_sink(data);
+        ssh::run(shell, cmds, hosts, options, cols, rows, out, remember).await
     };
     supervise(handle, id, session, work);
 }
@@ -174,9 +195,9 @@ fn ack(app: State<'_, App>, id: u32, bytes: usize) {
 }
 
 #[tauri::command]
-fn respond(app: State<'_, App>, id: u32, answer: Option<Vec<String>>) {
+fn respond(app: State<'_, App>, id: u32, answer: Option<Vec<String>>, remember: bool) {
     if let Some(session) = app.get(id) {
-        session.respond(answer);
+        session.respond(answer.map(|values| Answer { values, remember }));
     }
 }
 

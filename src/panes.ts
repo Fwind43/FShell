@@ -84,7 +84,17 @@ class Pane {
         );
         break;
       case "prompt":
-        this.ask([event.title, event.instructions].filter(Boolean).join("\n"), event.prompts, t("Continue"));
+        this.ask([event.title, event.instructions].filter(Boolean).join("\n"), event.prompts, t("Continue"), event.remember);
+        break;
+      case "remembered":
+        if (this.target.kind === "ssh") this.target.profile = event.profile;
+        document.dispatchEvent(new Event("profiles"));
+        break;
+      case "notRemembered":
+        this.show("div", errorText(event.message)).append(button(t("Dismiss"), () => {
+          this.clearNotice();
+          this.focus();
+        }));
         break;
       case "exit":
         this.onExit(event.message, event.code);
@@ -107,7 +117,7 @@ class Pane {
     this.tab.sync();
   }
 
-  private ask(text: string, prompts: { label: string; echo: boolean }[], submit: string): void {
+  private ask(text: string, prompts: { label: string; echo: boolean }[], submit: string, remember: string | null = null): void {
     const session = this.session!;
     const form = this.show("form", text) as HTMLFormElement;
     const inputs = prompts.map((prompt) => {
@@ -119,9 +129,18 @@ class Pane {
       form.append(label);
       return input;
     });
+    const keep = document.createElement("input");
+    keep.type = "checkbox";
+    if (remember) {
+      const saved = this.target.kind === "ssh" && this.target.profile;
+      const label = document.createElement("label");
+      label.className = "check";
+      label.append(keep, saved ? errorText(remember) : t("{} and save this session", errorText(remember)));
+      form.append(label);
+    }
     const finish = (answer: string[] | null) => {
       this.clearNotice();
-      session.respond(answer);
+      session.respond(answer, keep.checked);
       session.term.focus();
     };
     form.onsubmit = (e) => {

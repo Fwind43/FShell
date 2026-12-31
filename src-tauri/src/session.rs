@@ -43,6 +43,12 @@ pub enum Cmd {
     Close,
 }
 
+/// The user's reply to a question.
+pub struct Answer {
+    pub values: Vec<String>,
+    pub remember: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PromptField {
     pub label: String,
@@ -65,6 +71,15 @@ pub enum Event {
         title: String,
         instructions: String,
         prompts: Vec<PromptField>,
+        /// Label of the checkbox that offers to keep the answer, if it may be kept.
+        remember: Option<&'static str>,
+    },
+    /// The answer was stored with this saved session.
+    Remembered {
+        profile: String,
+    },
+    NotRemembered {
+        message: String,
     },
     Exit {
         message: String,
@@ -104,7 +119,7 @@ pub struct Session {
     cmd: mpsc::UnboundedSender<Cmd>,
     pub flow: Flow,
     events: EventSink,
-    reply: Mutex<Option<oneshot::Sender<Option<Vec<String>>>>>,
+    reply: Mutex<Option<oneshot::Sender<Option<Answer>>>>,
     closed: watch::Sender<bool>,
     /// The live SSH connection, shared with file transfers.
     pub ssh: Mutex<Option<Arc<russh::client::Handle<crate::ssh::Client>>>>,
@@ -139,7 +154,7 @@ impl Session {
     }
 
     /// Sends a question to the UI and waits. `None` means cancelled.
-    pub async fn ask(&self, event: Event) -> Option<Vec<String>> {
+    pub async fn ask(&self, event: Event) -> Option<Answer> {
         let (tx, rx) = oneshot::channel();
         *self.reply.lock() = Some(tx);
         self.emit(event);
@@ -149,7 +164,7 @@ impl Session {
         }
     }
 
-    pub fn respond(&self, answer: Option<Vec<String>>) {
+    pub fn respond(&self, answer: Option<Answer>) {
         if let Some(tx) = self.reply.lock().take() {
             let _ = tx.send(answer);
         }

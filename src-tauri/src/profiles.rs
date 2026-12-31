@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::forward::Forward;
 use crate::serial::SerialOptions;
-use crate::ssh::SshOptions;
+use crate::ssh::{Learned, SshOptions};
 use crate::store::JsonFile;
 
 #[cfg(not(target_os = "android"))]
@@ -33,6 +33,9 @@ pub struct Profile {
     pub x11: bool,
     #[serde(default)]
     pub has_password: bool,
+    /// The passphrase of `key_path` is stored too.
+    #[serde(default)]
+    pub has_passphrase: bool,
     /// Set for serial sessions, which leave the SSH fields empty.
     #[serde(default)]
     pub serial: Option<SerialOptions>,
@@ -63,6 +66,25 @@ fn entry(id: &str) -> Result<credentials::Entry> {
     credentials::Entry::new(SERVICE, id).context("Cannot open the system credential store")
 }
 
+/// Where the passphrase of a session's private key is stored.
+fn key_entry(id: &str) -> String {
+    format!("{id}:key")
+}
+
+fn store(id: &str, secret: &str) -> Result<()> {
+    entry(id)?
+        .set_password(secret)
+        .context("Cannot save the password")
+}
+
+fn read(id: &str) -> Result<Option<String>> {
+    match entry(id)?.get_password() {
+        Ok(secret) => Ok(Some(secret)),
+        Err(credentials::Error::NoEntry) => Ok(None),
+        Err(e) => Err(e).context("Cannot read the saved password"),
+    }
+}
+
 fn erase(id: &str) -> Result<()> {
     match entry(id)?.delete_credential() {
         Ok(()) | Err(credentials::Error::NoEntry) => Ok(()),
@@ -79,7 +101,7 @@ impl Profiles {
         self.0.read(Clone::clone)
     }
 
-    /// `None` keeps the stored password, an empty one removes it.
+    /// `None` keeps the stored password, an empty one removes it and the key passphrase.
     pub fn save(&self, mut profile: Profile, password: Option<String>) -> Result<()> {
         profile.has_password = match password.as_deref() {
             None => self
@@ -90,12 +112,19 @@ impl Profiles {
                 false
             }
             Some(password) => {
-                entry(&profile.id)?
-                    .set_password(password)
-                    .context("Cannot save the password")?;
+                store(&profile.id, password)?;
                 true
             }
         };
+        let old_key = self.0.read(|all| {
+            let old = all.iter().find(|p| p.id == profile.id && p.has_passphrase);
+            old.map(|p| p.key_path.clone())
+        });
+        profile.has_passphrase =
+            old_key.as_ref() == Some(&profile.key_path) && password.as_deref() != Some("");
+        if old_key.is_some() && !profile.has_passphrase {
+            erase(&key_entry(&profile.id))?;
+        }
         // A new session keeps what it was sent with, so a duplicate has them too.
         if self.0.read(|all| all.iter().any(|p| p.id == profile.id)) {
             profile.forwards = self.forwards(&profile.id);
@@ -129,6 +158,12 @@ impl Profiles {
         if self.0.read(|all| all.iter().any(|p| p.id == id && p.has_password)) {
             erase(id)?;
         }
+        if self
+            .0
+            .read(|all| all.iter().any(|p| p.id == id && p.has_passphrase))
+        {
+            erase(&key_entry(id))?;
+        }
         self.0.update(|all| all.retain(|p| p.id != id))
     }
 
@@ -149,11 +184,79 @@ impl Profiles {
         if !self.holds_password_for(id, to) {
             return Ok(None);
         }
-        match entry(id)?.get_password() {
-            Ok(password) => Ok(Some(password)),
-            Err(credentials::Error::NoEntry) => Ok(None),
-            Err(e) => Err(e).context("Cannot read the saved password"),
+        read(id)
+    }
+
+    /// Released only for the key file it unlocks.
+    pub fn passphrase(&self, id: &str, to: &SshOptions) -> Result<Option<String>> {
+        let held = self.0.read(|all| {
+            all.iter()
+                .any(|p| p.id == id && p.has_passphrase && p.key_path == to.key_path)
+        });
+        if held {
+            read(&key_entry(id))
+        } else {
+            Ok(None)
         }
+    }
+
+    /// Stores what a login just proved right and returns the id of the session holding it.
+    /// An address that is not saved yet becomes a session.
+    pub fn remember(&self, id: Option<&str>, to: &SshOptions, learned: Learned) -> Result<String> {
+        let mut profile = self.home_for(id, to)?;
+        if let Some(password) = &learned.password {
+            store(&profile.id, password)?;
+            profile.has_password = true;
+        }
+        if let Some(passphrase) = &learned.passphrase {
+            store(&key_entry(&profile.id), passphrase)?;
+            profile.has_passphrase = true;
+        }
+        let id = profile.id.clone();
+        self.0
+            .update(|all| match all.iter_mut().find(|p| p.id == profile.id) {
+                Some(old) => {
+                    old.has_password |= learned.password.is_some();
+                    old.has_passphrase |= learned.passphrase.is_some();
+                }
+                None => all.push(profile),
+            })?;
+        Ok(id)
+    }
+
+    fn home_for(&self, id: Option<&str>, to: &SshOptions) -> Result<Profile> {
+        let key_path = to.key_path.clone().filter(|p| !p.is_empty());
+        let found = self.0.read(|all| {
+            let mut fitting = all.iter().filter(|p| {
+                p.serial.is_none()
+                    && p.host == to.host
+                    && p.port == to.port
+                    && p.user == to.user
+                    && p.key_path == key_path
+            });
+            fitting.find(|p| id.is_none_or(|id| p.id == id)).cloned()
+        });
+        if let Some(profile) = found {
+            return Ok(profile);
+        }
+        if id.is_some() {
+            bail!("This session was changed or deleted, so the password was not saved.");
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+        Ok(Profile {
+            id: format!("{:x}", now.as_nanos()),
+            name: format!("{}@{}", to.user, to.host),
+            group: String::new(),
+            host: to.host.clone(),
+            port: to.port,
+            user: to.user.clone(),
+            key_path,
+            x11: to.x11,
+            has_password: false,
+            has_passphrase: false,
+            serial: None,
+            forwards: Vec::new(),
+        })
     }
 }
 
@@ -172,6 +275,7 @@ mod tests {
             key_path: None,
             x11: false,
             has_password: false,
+            has_passphrase: false,
             serial: None,
             forwards: Vec::new(),
         }
@@ -233,12 +337,20 @@ mod tests {
             password: None,
             key_path: None,
             x11: false,
+            passphrase: None,
             forwards: Vec::new(),
         };
+        // Remembering reuses the session that fits and never one that points elsewhere.
+        assert_eq!(store.home_for(Some("a"), &to).unwrap().id, "a");
+        assert_eq!(store.home_for(None, &to).unwrap().id, "a");
+        assert!(store.home_for(Some("b"), &to).is_err());
         assert!(store.holds_password_for("a", &to));
         assert!(!store.holds_password_for("b", &to));
         to.host = "evil".into();
         assert!(!store.holds_password_for("a", &to));
+        assert!(store.home_for(Some("a"), &to).is_err());
+        let new = store.home_for(None, &to).unwrap();
+        assert_eq!((new.name.as_str(), new.has_password), ("root@evil", false));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

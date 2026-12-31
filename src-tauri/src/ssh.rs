@@ -41,8 +41,20 @@ pub struct SshOptions {
     pub x11: bool,
     /// Filled in from the saved session, never by the page.
     #[serde(skip)]
+    pub passphrase: Option<String>,
+    #[serde(skip)]
     pub forwards: Vec<Forward>,
 }
+
+/// Secrets the user typed and asked to keep. Handed out only after a login that worked.
+#[derive(Default)]
+pub struct Learned {
+    pub password: Option<String>,
+    pub passphrase: Option<String>,
+}
+
+const REMEMBER_PASSWORD: &str = "Remember password";
+const REMEMBER_PASSPHRASE: &str = "Remember passphrase";
 
 pub struct Client {
     session: Arc<Session>,
@@ -128,7 +140,13 @@ impl client::Handler for Client {
     }
 }
 
-async fn ask_secret(session: &Session, title: String, label: &str) -> Result<String> {
+/// Returns the secret and whether to keep it.
+async fn ask_secret(
+    session: &Session,
+    title: String,
+    label: &str,
+    remember: &'static str,
+) -> Result<(String, bool)> {
     session
         .ask(Event::Prompt {
             title,
@@ -137,29 +155,45 @@ async fn ask_secret(session: &Session, title: String, label: &str) -> Result<Str
                 label: label.into(),
                 echo: false,
             }],
+            remember: Some(remember),
         })
         .await
-        .and_then(|a| a.into_iter().next())
+        .and_then(|a| Some((a.values.into_iter().next()?, a.remember)))
         .ok_or_else(|| anyhow!("Authentication cancelled."))
 }
 
 async fn try_key(
     handle: &mut Handle<Client>,
     session: &Session,
-    user: &str,
+    opts: &SshOptions,
     path: &str,
+    learned: &mut Learned,
 ) -> Result<bool> {
     let key = match load_secret_key(path, None) {
         Ok(key) => key,
         Err(russh::keys::Error::KeyIsEncrypted) => {
-            let pass = ask_secret(session, path.to_string(), "Key passphrase").await?;
-            load_secret_key(path, Some(&pass)).context("Cannot unlock the private key")?
+            let saved = opts.passphrase.as_deref();
+            match saved.and_then(|p| load_secret_key(path, Some(p)).ok()) {
+                Some(key) => key,
+                None => {
+                    let title = path.to_string();
+                    let (pass, keep) =
+                        ask_secret(session, title, "Key passphrase", REMEMBER_PASSPHRASE).await?;
+                    let key = load_secret_key(path, Some(&pass))
+                        .context("Cannot unlock the private key")?;
+                    learned.passphrase = keep.then_some(pass);
+                    key
+                }
+            }
         }
         Err(e) => return Err(e).with_context(|| format!("Cannot read private key {path}")),
     };
     let hash = handle.best_supported_rsa_hash().await?.flatten();
     let key = PrivateKeyWithHashAlg::new(Arc::new(key), hash);
-    Ok(handle.authenticate_publickey(user, key).await?.success())
+    Ok(handle
+        .authenticate_publickey(opts.user.as_str(), key)
+        .await?
+        .success())
 }
 
 type Agent = AgentClient<Box<dyn AgentStream + Send + Unpin>>;
@@ -233,11 +267,18 @@ async fn try_agent(
     Ok(false)
 }
 
+/// One-time codes are hidden prompts too, and keeping one would break the next login.
+fn asks_for_password(label: &str) -> bool {
+    let label = label.trim().trim_end_matches(':').trim_end().to_lowercase();
+    label == "password" || label.ends_with("'s password") || label.starts_with("password for ")
+}
+
 async fn try_interactive(
     handle: &mut Handle<Client>,
     session: &Session,
     user: &str,
     mut password: Option<String>,
+    learned: &mut Learned,
 ) -> Result<bool> {
     let mut step = handle
         .authenticate_keyboard_interactive_start(user, None::<String>)
@@ -257,7 +298,10 @@ async fn try_interactive(
         } else if let (1, false, Some(p)) = (prompts.len(), prompts[0].echo, password.take()) {
             vec![p]
         } else {
-            session
+            let remember =
+                matches!(prompts.as_slice(), [p] if !p.echo && asks_for_password(&p.prompt))
+                    .then_some(REMEMBER_PASSWORD);
+            let answer = session
                 .ask(Event::Prompt {
                     title: if name.is_empty() { user.into() } else { name },
                     instructions,
@@ -268,9 +312,14 @@ async fn try_interactive(
                             echo: p.echo,
                         })
                         .collect(),
+                    remember,
                 })
                 .await
-                .ok_or_else(|| anyhow!("Authentication cancelled."))?
+                .ok_or_else(|| anyhow!("Authentication cancelled."))?;
+            if remember.is_some() {
+                learned.password = answer.values.first().filter(|_| answer.remember).cloned();
+            }
+            answer.values
         };
         step = handle
             .authenticate_keyboard_interactive_respond(answers)
@@ -282,42 +331,54 @@ async fn authenticate(
     handle: &mut Handle<Client>,
     session: &Session,
     opts: &SshOptions,
-) -> Result<()> {
+) -> Result<Learned> {
     let user = opts.user.as_str();
+    let mut learned = Learned::default();
     let mut methods = match handle.authenticate_none(user).await? {
-        AuthResult::Success => return Ok(()),
+        AuthResult::Success => return Ok(learned),
         AuthResult::Failure {
             remaining_methods, ..
         } => remaining_methods,
     };
 
     if let Some(path) = opts.key_path.as_deref().filter(|p| !p.is_empty()) {
-        if try_key(handle, session, user, path).await? {
-            return Ok(());
+        if try_key(handle, session, opts, path, &mut learned).await? {
+            return Ok(learned);
         }
     }
 
     if methods.contains(&MethodKind::PublicKey) && try_agent(handle, user, &mut methods).await? {
-        return Ok(());
+        return Ok(learned);
     }
+
+    // A password the server took already must not answer the next question, often a code.
+    let mut spare = opts.password.clone();
 
     if methods.contains(&MethodKind::Password) {
         let mut password = opts.password.clone();
         for _ in 0..PASSWORD_ATTEMPTS {
-            let attempt = match password.take() {
-                Some(p) => p,
+            let (attempt, keep) = match password.take() {
+                Some(p) => (p, false),
                 None => {
                     let title = format!("{user}@{}", opts.host);
-                    ask_secret(session, title, "Password").await?
+                    ask_secret(session, title, "Password", REMEMBER_PASSWORD).await?
                 }
             };
+            let kept = keep.then(|| attempt.clone());
             match handle.authenticate_password(user, attempt).await? {
-                AuthResult::Success => return Ok(()),
+                AuthResult::Success => {
+                    learned.password = kept;
+                    return Ok(learned);
+                }
                 AuthResult::Failure {
                     remaining_methods,
                     partial_success,
                 } => {
                     methods = remaining_methods;
+                    if partial_success {
+                        learned.password = kept;
+                        spare = None;
+                    }
                     if partial_success || !methods.contains(&MethodKind::Password) {
                         break;
                     }
@@ -327,9 +388,9 @@ async fn authenticate(
     }
 
     if methods.contains(&MethodKind::KeyboardInteractive)
-        && try_interactive(handle, session, user, opts.password.clone()).await?
+        && try_interactive(handle, session, user, spare, &mut learned).await?
     {
-        return Ok(());
+        return Ok(learned);
     }
     bail!("Authentication failed for {user}@{}.", opts.host)
 }
@@ -338,7 +399,7 @@ pub async fn connect(
     session: &Arc<Session>,
     hosts: Arc<HostKeys>,
     opts: &SshOptions,
-) -> Result<Handle<Client>> {
+) -> Result<(Handle<Client>, Learned)> {
     let target = (opts.host.as_str(), opts.port);
     let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(target))
         .await
@@ -364,8 +425,8 @@ pub async fn connect(
             return Err(why.map_or_else(|| e.context("SSH handshake failed"), |w| anyhow!(w)));
         }
     };
-    authenticate(&mut handle, session, opts).await?;
-    Ok(handle)
+    let learned = authenticate(&mut handle, session, opts).await?;
+    Ok((handle, learned))
 }
 
 /// Asks for X11 forwarding and waits for the answer, so that a refusal is not
@@ -391,6 +452,8 @@ async fn request_x11(session: &Session, channel: &mut russh::Channel<client::Msg
     Ok(())
 }
 
+/// `remember` runs once the shell is open, if there is anything to keep.
+#[allow(clippy::too_many_arguments)]
 pub async fn run(
     session: Arc<Session>,
     mut cmds: mpsc::UnboundedReceiver<Cmd>,
@@ -399,11 +462,13 @@ pub async fn run(
     cols: u16,
     rows: u16,
     out: DataSink,
+    remember: impl FnOnce(Learned) + Send,
 ) -> Result<Option<u32>> {
-    let handle = tokio::select! {
-        handle = connect(&session, hosts, &opts) => Arc::new(handle?),
+    let (handle, learned) = tokio::select! {
+        done = connect(&session, hosts, &opts) => done?,
         _ = session.closed() => return Ok(None),
     };
+    let handle = Arc::new(handle);
     let mut channel = handle.channel_open_session().await?;
     channel
         .request_pty(false, "xterm-256color", cols.into(), rows.into(), 0, 0, &[])
@@ -417,6 +482,9 @@ pub async fn run(
     channel.request_shell(true).await?;
     *session.ssh.lock() = Some(handle.clone());
     session.emit(Event::Connected);
+    if learned.password.is_some() || learned.passphrase.is_some() {
+        remember(learned);
+    }
 
     let (mut read, write) = channel.split();
     let (tx, rx) = mpsc::channel(QUEUE);
