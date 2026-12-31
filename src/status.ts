@@ -7,6 +7,7 @@ import type { Target } from "./session";
 function describe(target: Target): string {
   if (target.kind === "local") return t("Local terminal");
   if (target.kind === "serial") return `${target.options.path} ${target.options.baud}`;
+  if (target.kind === "telnet") return `telnet ${target.options.host}:${target.options.port}`;
   const { user, host, port } = target.options;
   return `${user}@${host}:${port}`;
 }

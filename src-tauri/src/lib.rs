@@ -9,6 +9,7 @@ mod session;
 mod sftp;
 mod ssh;
 mod store;
+mod telnet;
 mod x11;
 #[cfg(windows)]
 mod xserver;
@@ -103,6 +104,23 @@ fn open_serial(
 ) {
     let (session, cmds) = register(&app, id, events);
     let work = serial::run(session.clone(), cmds, options, data_sink(data));
+    supervise(handle, id, session, work);
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn open_telnet(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: u32,
+    options: telnet::TelnetOptions,
+    cols: u16,
+    rows: u16,
+    data: Channel<InvokeResponseBody>,
+    events: Channel<Event>,
+) {
+    let (session, cmds) = register(&app, id, events);
+    let work = telnet::run(session.clone(), cmds, options, cols, rows, data_sink(data));
     supervise(handle, id, session, work);
 }
 
@@ -427,6 +445,7 @@ pub fn run() {
             save_forwards,
             open_ssh,
             open_serial,
+            open_telnet,
             list_serial_ports,
             write,
             resize,

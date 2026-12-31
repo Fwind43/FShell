@@ -227,7 +227,7 @@ export class Tab {
     this.closer.className = "close";
     const kind = document.createElement("span");
     kind.className = "kind";
-    kind.append(icon(target.kind === "local" ? "terminal" : target.kind === "ssh" ? "server" : "serial"));
+    kind.append(icon(target.kind === "local" ? "terminal" : target.kind === "serial" ? "serial" : "server"));
     this.head.append(kind, this.label, this.closer);
     this.head.onauxclick = (e) => {
       if (e.button === 1) this.close();

@@ -39,8 +39,14 @@ export interface SerialOptions {
   flow: string;
 }
 
+export interface TelnetOptions {
+  host: string;
+  port: number;
+}
+
 export type Target =
   | { kind: "serial"; options: SerialOptions }
+  | { kind: "telnet"; options: TelnetOptions }
   | { kind: "local"; shell?: string }
   | { kind: "ssh"; options: SshOptions; profile?: string };
 
@@ -120,6 +126,8 @@ export class TerminalSession {
       await invoke("open_local", { ...common, shell: target.shell ?? null });
     } else if (target.kind === "serial") {
       await invoke("open_serial", { ...common, options: target.options });
+    } else if (target.kind === "telnet") {
+      await invoke("open_telnet", { ...common, options: target.options });
     } else {
       await invoke("open_ssh", { ...common, options: target.options, profile: target.profile ?? null });
     }

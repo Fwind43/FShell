@@ -19,6 +19,7 @@ interface Profile {
   hasPassword: boolean;
   hasPassphrase: boolean;
   serial: SerialOptions | null;
+  telnet: boolean;
   forwards: unknown[];
   jumps: Jump[];
 }
@@ -34,12 +35,13 @@ let editing: Profile | undefined;
 /** What the editor was filled from, also when that makes a copy. */
 let source: Profile | undefined;
 
-const address = ({ serial, user, host, port }: Profile) =>
-  serial ? `${serial.path} ${serial.baud}` : `${user && `${user}@`}${host}:${port}`;
+const address = ({ serial, telnet, user, host, port }: Profile) =>
+  serial ? `${serial.path} ${serial.baud}` : `${telnet ? "telnet " : user && `${user}@`}${host}:${port}`;
 
 async function connect(profile: Profile): Promise<void> {
-  const { id, name, host, port, keyPath, x11, serial, jumps } = profile;
+  const { id, name, host, port, keyPath, x11, serial, telnet, jumps } = profile;
   if (serial) return void new Tab({ kind: "serial", options: serial }, name);
+  if (telnet) return void new Tab({ kind: "telnet", options: { host, port } }, name);
   // Imported sessions may lack the user. It is kept for the next time.
   const user = profile.user || (await ask(t("User name on {}", host), t("Connect"), ""))?.trim();
   if (!user) return;
@@ -70,8 +72,11 @@ function mark(): void {
   for (const profile of profiles) {
     const el = list.querySelector<HTMLElement>(`.profile[data-id="${CSS.escape(profile.id)}"]`);
     if (!el) continue;
-    const on = live.some((target) =>
-      target.kind === "ssh" ? target.profile === profile.id : target.kind === "serial" && target.options.path === profile.serial?.path);
+    const on = live.some((target) => {
+      if (target.kind === "ssh") return target.profile === profile.id;
+      if (target.kind === "serial") return target.options.path === profile.serial?.path;
+      return target.kind === "telnet" && profile.telnet && target.options.host === profile.host && target.options.port === profile.port;
+    });
     el.classList.toggle("live", on);
     (el.firstElementChild as HTMLElement).title = address(profile) + (on ? `\n${t("Connected")}` : "");
   }
@@ -233,6 +238,7 @@ function edit(profile?: Profile, copy = false): void {
       field("protocol").value = "serial";
       for (const [name, value] of Object.entries(profile.serial)) field(name).value = String(value);
     } else {
+      if (profile.telnet) field("protocol").value = "telnet";
       field("port").value = String(profile.port);
     }
     field("keyPath").value = profile.keyPath ?? "";
@@ -249,12 +255,19 @@ function edit(profile?: Profile, copy = false): void {
 
 /** Disabled fields are skipped by form validation. */
 function showProtocol(): void {
-  const serial = field("protocol").value === "serial";
-  for (const [id, on] of [["ssh-fields", !serial], ["serial-fields", serial]] as const) {
+  const protocol = field("protocol").value;
+  const serial = protocol === "serial";
+  const shown = [
+    ["host-fields", !serial],
+    ["ssh-fields", protocol === "ssh"],
+    ["telnet-fields", protocol === "telnet"],
+    ["serial-fields", serial],
+  ] as const;
+  for (const [id, on] of shown) {
     const fields = $<HTMLFieldSetElement>(id);
     fields.disabled = fields.hidden = !on;
   }
-  field("name").placeholder = serial ? t("Serial port") : "user@host";
+  field("name").placeholder = serial ? t("Serial port") : protocol === "telnet" ? t("Host") : "user@host";
   field(serial ? "path" : "host").focus();
   if (!serial) return;
   invoke<string[]>("list_serial_ports").then(
@@ -262,6 +275,13 @@ function showProtocol(): void {
     (error) => ($("editor-error").textContent = errorText(error)),
   );
 }
+
+// The usual port follows the protocol, one typed by hand stays.
+field("protocol").addEventListener("change", () => {
+  const port = field("port");
+  const telnet = field("protocol").value === "telnet";
+  if (port.value === (telnet ? "22" : "23")) port.value = telnet ? "23" : "22";
+});
 
 form.onsubmit = async (e) => {
   e.preventDefault();
@@ -275,22 +295,25 @@ form.onsubmit = async (e) => {
     parity: text("parity"),
     flow: text("flow"),
   };
+  const telnet = field("protocol").value === "telnet";
+  const ssh = !serial && !telnet;
   const profile: Profile = {
     id: editing?.id ?? crypto.randomUUID(),
-    name: text("name") || (serial ? serial.path : `${text("user")}@${host}`),
+    name: text("name") || (serial ? serial.path : telnet ? host : `${text("user")}@${host}`),
     group: text("group"),
     host: serial ? "" : host,
     port: serial ? 0 : Number(text("port")),
-    user: serial ? "" : text("user"),
-    keyPath: (!serial && text("keyPath")) || null,
-    x11: !serial && field("x11").checked,
+    user: ssh ? text("user") : "",
+    keyPath: (ssh && text("keyPath")) || null,
+    x11: ssh && field("x11").checked,
     hasPassword: false,
     hasPassphrase: false,
     serial,
+    telnet,
     forwards: source?.forwards ?? [],
-    jumps: serial ? [] : readJumps(),
+    jumps: ssh ? readJumps() : [],
   };
-  const password = serial || field("forget").checked ? "" : field("password").value || null;
+  const password = !ssh || field("forget").checked ? "" : field("password").value || null;
   try {
     await invoke("save_profile", { profile, password });
   } catch (error) {

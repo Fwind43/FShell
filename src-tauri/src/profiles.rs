@@ -1,4 +1,4 @@
-//! Saved SSH and serial sessions. Passwords live in the system credential store, never in the file.
+//! Saved SSH, Telnet and serial sessions. Passwords live in the system credential store, never in the file.
 
 use std::path::PathBuf;
 
@@ -39,6 +39,9 @@ pub struct Profile {
     /// Set for serial sessions, which leave the SSH fields empty.
     #[serde(default)]
     pub serial: Option<SerialOptions>,
+    /// Telnet sessions use only `host` and `port`.
+    #[serde(default)]
+    pub telnet: bool,
     /// Opened on every connection. Once saved, only `set_forwards` changes them.
     #[serde(default)]
     pub forwards: Vec<Forward>,
@@ -184,6 +187,7 @@ impl Profiles {
                     (&old.name, &old.group, &old.host, old.port)
                         == (&new.name, &new.group, &new.host, new.port)
                         && (new.user.is_empty() || old.user == new.user)
+                        && old.telnet == new.telnet
                         && old.serial.as_ref().map(|s| &s.path)
                             == new.serial.as_ref().map(|s| &s.path)
                 };
@@ -341,6 +345,7 @@ impl Profiles {
         let found = self.0.read(|all| {
             let mut fitting = all.iter().filter(|p| {
                 p.serial.is_none()
+                    && !p.telnet
                     && p.host == to.host
                     && p.port == to.port
                     && p.user == to.user
@@ -368,6 +373,7 @@ impl Profiles {
             has_password: false,
             has_passphrase: false,
             serial: None,
+            telnet: false,
             forwards: Vec::new(),
             jumps: to
                 .jumps
@@ -399,6 +405,7 @@ mod tests {
             has_password: false,
             has_passphrase: false,
             serial: None,
+            telnet: false,
             forwards: Vec::new(),
             jumps: Vec::new(),
         }

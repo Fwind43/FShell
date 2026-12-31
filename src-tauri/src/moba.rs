@@ -79,6 +79,7 @@ fn session(
         has_password: false,
         has_passphrase: false,
         serial: None,
+        telnet: false,
         forwards: Vec::new(),
         jumps: Vec::new(),
     };
@@ -126,6 +127,21 @@ fn session(
             }
             None => "serial",
         },
+        "1" if !field(1).is_empty() => {
+            profile.telnet = true;
+            profile.host = field(1).into();
+            profile.port = field(2).parse().unwrap_or(23);
+            for (used, about) in [
+                (!field(7).is_empty(), "gateway"),
+                (!matches!(field(11), "" | "0"), "proxy"),
+            ] {
+                if used {
+                    let name = profile.name.clone();
+                    report.incomplete.push(Remark { name, about });
+                }
+            }
+            return Some(profile);
+        }
         "1" => "Telnet",
         "2" => "Rlogin",
         "3" => "XDMCP",
@@ -229,6 +245,23 @@ mod tests {
         let about: Vec<_> = report.incomplete.iter().map(|r| r.about).collect();
         assert_eq!(about, ["proxy", "command"]);
         assert_eq!(report.skipped, [Remark { name: "desk".into(), about: "RDP" }]);
+    }
+
+    #[test]
+    fn telnet_sessions_are_read() {
+        let (all, report) = read(concat!(
+            "[Bookmarks]\n",
+            "switch= #98#1%10.0.0.9%%%%2%%%%%0%0%%1080%%%0%-1%0#f\n",
+            "far= #98#1%far%2323%ops%%2%%gate%22%me%0%1%p%1080%%%0%-1%0#f\n",
+            "empty= #98#1%%23%%%2%%%%%0%0%%1080%%%0%-1%0#f\n",
+        ));
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().all(|p| p.telnet && p.serial.is_none()));
+        assert_eq!((all[0].host.as_str(), all[0].port), ("10.0.0.9", 23));
+        assert_eq!((all[1].host.as_str(), all[1].port), ("far", 2323));
+        let about: Vec<_> = report.incomplete.iter().map(|r| (r.name.as_str(), r.about)).collect();
+        assert_eq!(about, [("far", "gateway"), ("far", "proxy")]);
+        assert_eq!(report.skipped, [Remark { name: "empty".into(), about: "Telnet" }]);
     }
 
     #[test]
