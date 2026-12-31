@@ -1,4 +1,4 @@
-/** Line icons on a 16 pixel grid, drawn in the current text colour. */
+/** Line icons on a 16 pixel grid, drawn in the current text colour unless they have a tint. */
 const paths = {
   menu: "M2.5 4h11M2.5 8h11M2.5 12h11",
   plus: "M8 3v10M3 8h10",
@@ -32,6 +32,23 @@ const paths = {
 
 export type IconName = keyof typeof paths;
 
+/** Icons that stand for a thing rather than an action get a colour of their own. See style.css. */
+const tints: Partial<Record<IconName, "blue" | "amber" | "red" | "violet" | "green">> = {
+  terminal: "green",
+  server: "blue",
+  desktop: "violet",
+  serial: "amber",
+  folder: "amber",
+  "upload-folder": "amber",
+  "new-folder": "amber",
+  file: "blue",
+  "split-right": "blue",
+  "split-down": "blue",
+  "type-in-all": "violet",
+  macro: "red",
+  key: "amber",
+};
+
 export function icon(name: IconName): SVGSVGElement {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
@@ -39,6 +56,8 @@ export function icon(name: IconName): SVGSVGElement {
   svg.setAttribute("viewBox", "0 0 16 16");
   svg.setAttribute("class", "icon");
   svg.setAttribute("aria-hidden", "true");
+  const tint = tints[name];
+  if (tint) svg.dataset.tint = tint;
   path.setAttribute("d", paths[name]);
   svg.append(path);
   return svg;
