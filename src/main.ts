@@ -11,6 +11,7 @@ import { moveFiles, toggleFiles } from "./files";
 import { openFind } from "./find";
 import { currentLanguage, onLanguage, setLanguage, t } from "./i18n";
 import { drawIcons } from "./icons";
+import { menuBar, MenuItem } from "./menubar";
 import "./keys";
 import { mobile } from "./platform";
 import { showPalette } from "./palette";
@@ -143,6 +144,34 @@ function openPalette(): void {
   ]);
 }
 $("show-commands").onclick = openPalette;
+
+function menuItems(...names: string[]): MenuItem[] {
+  return names.map((name) => {
+    const command = commands.find((each) => each.name === name)!;
+    return { name: t(name), detail: keys(command), disabled: command.when && !command.when(), run: command.run };
+  });
+}
+const zoomKey = mac ? "Cmd+" : "Ctrl+";
+if (!mobile) menuBar([
+  ["Terminal", () => [
+    menuItems("New local terminal", "Split right", "Split down", "Close pane"),
+    menuItems("Find in terminal", "Copy selection", "Type in all terminals at once"),
+  ]],
+  ["Sessions", () => [menuItems("New session", "Connect to an SSH address", "Import from MobaXterm"), savedSessions()]],
+  ["View", () => [
+    menuItems("Home", "Show or hide sessions", "Show or hide files", "Move files to the other side"),
+    [
+      { name: t("Next tab"), detail: "Ctrl+Tab", disabled: !openTabs().length, run: () => cycle(1) },
+      { name: t("Larger text"), detail: `${zoomKey}=`, run: () => zoom(1) },
+      { name: t("Smaller text"), detail: `${zoomKey}-`, run: () => zoom(-1) },
+      { name: t("Usual text size"), detail: `${zoomKey}0`, run: () => zoom(0) },
+    ],
+  ]],
+  ["Tools", () => [menuItems("Port forwards", "Type in all terminals at once")]],
+  ["Macros", () => [menuItems("Record a macro, or stop recording"), macroChoices()]],
+  ["Settings", () => [[...menuItems("Appearance"), { name: otherLanguage(), run: switchLanguage }]]],
+  ["Help", () => [[{ name: t("All commands"), detail: `${chord}P`, run: openPalette }]]],
+]);
 
 const withShift: Record<string, () => void> = {
   KeyP: openPalette,

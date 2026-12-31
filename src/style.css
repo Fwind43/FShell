@@ -49,8 +49,11 @@ button.primary { border-color: var(--accent); background: var(--accent); color: 
 input[type="checkbox"] { accent-color: var(--accent); }
 .icon { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 
+#top { grid-column: 1 / -1; min-width: 0; }
+#menu-bar { display: flex; padding: 2px 6px 0; background: var(--surface); }
+#menu-bar button { height: 24px; border-color: transparent; background: transparent; }
+#menu-bar button:hover, #menu-bar [aria-expanded="true"] { background: var(--bar); }
 header {
-  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -251,6 +254,10 @@ details .profile { margin-left: 8px; padding-left: 8px; border-left: 1px solid v
 .menu:popover-open { display: grid; }
 .menu button { border-color: transparent; background: transparent; text-align: left; }
 .menu button:hover, .menu button:focus { background: var(--bar); }
+.bar-menu { min-width: 200px; max-height: calc(100vh - 40px); overflow-y: auto; }
+.bar-menu button { display: flex; align-items: center; justify-content: space-between; gap: 28px; }
+.bar-menu small { font-size: 12px; opacity: 0.7; }
+.bar-menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 
 dialog { width: min(420px, 92vw); padding: 14px 16px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: inherit; }
 dialog::backdrop { background: rgb(0 0 0 / 0.35); }
@@ -348,6 +355,7 @@ dialog fieldset { margin: 0; padding: 0; border: 0; }
   height: 100dvh;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
+.mobile #menu-bar { display: none; }
 .mobile #panes { grid-area: 2 / 1; }
 .mobile #sidebar, .mobile #files { grid-area: 2 / 1; z-index: 30; width: auto !important; max-width: none; border: 0; }
 .mobile #sidebar { z-index: 31; }
