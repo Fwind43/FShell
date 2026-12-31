@@ -382,6 +382,12 @@ pub fn run() {
                 profiles: Arc::new(Profiles::load(dir.join("sessions.json"))?),
                 transfers: Mutex::default(),
             });
+            // Built here because the configuration cannot allow reading the clipboard,
+            // and pasting with the right button would ask for permission.
+            let window = app.config().app.windows[0].clone();
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &window)?
+                .enable_clipboard_access()
+                .build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

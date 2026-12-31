@@ -3,8 +3,10 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type ITheme } from "@xterm/xterm";
+import { mouseClipboard } from "./clipboard";
 import { withCtrl } from "./ctrl";
 import { changed } from "./dom";
+import { mobile } from "./platform";
 
 export interface SshOptions {
   host: string;
@@ -69,6 +71,7 @@ export class TerminalSession {
   /** The element must already be in the document and visible. */
   async start(target: Target, onEvent: (event: SessionEvent) => void): Promise<void> {
     this.term.open(this.element);
+    if (!mobile) mouseClipboard(this.term, this.element);
     this.show();
     const data = new Channel<ArrayBuffer>();
     data.onmessage = (chunk) => {

@@ -169,6 +169,10 @@ const zh: Record<string, string> = {
   "{} port forward": "{} 个端口转发",
   "{} port forwards": "{} 个端口转发",
 
+  // Clipboard
+  "Paste": "粘贴",
+  "Paste {} lines? The shell may run each line at once.": "要粘贴 {} 行吗？Shell 可能会立即逐行执行。",
+
   // Import
   "Import from MobaXterm": "从 MobaXterm 导入",
   "OK": "确定",

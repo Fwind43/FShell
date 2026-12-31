@@ -1,6 +1,7 @@
 import "@xterm/xterm/css/xterm.css";
 import "./style.css";
 import "./resize";
+import { copySelection } from "./clipboard";
 import { importSessions } from "./moba";
 import { $, button, changed } from "./dom";
 import { toggleFiles } from "./files";
@@ -53,11 +54,6 @@ function focusAddress(): void {
   address.focus();
 }
 
-function copySelection(): void {
-  const term = activeTab()?.current.session?.term;
-  if (term?.hasSelection()) void navigator.clipboard.writeText(term.getSelection());
-}
-
 interface Command {
   name: string;
   /** Pressed together with Ctrl+Shift, or Cmd+Shift on a Mac. */
@@ -87,7 +83,7 @@ const allCommands: Command[] = [
   { name: "Import from MobaXterm", run: importSessions },
   { name: "Connect to an SSH address", desktop: true, run: focusAddress },
   { name: "Find in terminal", code: "KeyF", when: hasTab, run: openFind },
-  { name: "Copy selection", code: "KeyC", when: hasTab, run: copySelection },
+  { name: "Copy selection", code: "KeyC", when: hasTab, run: () => copySelection(activeTab()?.current.session?.term) },
   { name: "Split right", code: "KeyD", desktop: true, when: hasTab, run: () => activeTab()?.split("row") },
   { name: "Split down", code: "KeyE", desktop: true, when: hasTab, run: () => activeTab()?.split("column") },
   {
