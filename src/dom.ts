@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 export const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let pending = false;
@@ -29,7 +31,7 @@ export function ask(message: string, action: string, value?: string): Promise<st
   const input = document.createElement("input");
   const footer = document.createElement("footer");
   const ok = button(action);
-  const cancel = button("Cancel", () => box.close());
+  const cancel = button(t("Cancel"), () => box.close());
   form.method = "dialog";
   text.textContent = message;
   text.id = "ask-text";

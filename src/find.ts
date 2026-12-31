@@ -1,4 +1,5 @@
 import { $ } from "./dom";
+import { t } from "./i18n";
 import { activeTab } from "./panes";
 
 const bar = $<HTMLFormElement>("find");
@@ -11,7 +12,7 @@ function find(back = false, incremental = false): void {
   if (!search) return;
   const options = { incremental, caseSensitive: matchCase.getAttribute("aria-pressed") === "true" };
   const found = back ? search.findPrevious(input.value, options) : search.findNext(input.value, options);
-  note.textContent = input.value && !found ? "No matches" : "";
+  note.textContent = input.value && !found ? t("No matches") : "";
 }
 
 function close(): void {

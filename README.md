@@ -13,6 +13,7 @@ A fast, free and open source SSH client and terminal, built with Tauri, Rust and
 - **X11 forwarding**: on Windows, FShell starts an installed VcXsrv for you (see [X11 on Windows](#x11-on-windows))
 - **Sign-in**: private key file, SSH agent (on Windows the OpenSSH agent or Pageant, so far tested only against a simulated agent), password or keyboard-interactive
 - **Finding things**: a command palette, search in the terminal output, and a status bar
+- **Languages**: English and Simplified Chinese. FShell follows the system language at first, and the button in the status bar switches it at any time
 - **Safety**: passwords are kept in the system credential store, and a changed host key blocks the connection
 
 ## Shortcuts

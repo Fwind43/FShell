@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { $, button, changed } from "./dom";
+import { errorText, t } from "./i18n";
 import { refresh } from "./sidebar";
 
 interface Forward {
@@ -29,9 +30,9 @@ let turn = 0;
 export const forwardCount = () => count;
 
 function describe({ kind, bind, port, host, hostPort }: Forward): string {
-  if (kind === "dynamic") return `SOCKS5 on ${bind}:${port}`;
-  const [from, to] = kind === "local" ? ["Local", "server side"] : ["Remote", "this side"];
-  return `${from} ${bind}:${port} to ${host}:${hostPort} (${to})`;
+  if (kind === "dynamic") return t("SOCKS5 on {}", `${bind}:${port}`);
+  const text = kind === "local" ? "Local {} to {} (server side)" : "Remote {} to {} (this side)";
+  return t(text, `${bind}:${port}`, `${host}:${hostPort}`);
 }
 
 async function run(command: string, args: Record<string, unknown>): Promise<boolean> {
@@ -40,7 +41,7 @@ async function run(command: string, args: Record<string, unknown>): Promise<bool
   try {
     await invoke(command, { id: session, ...args });
   } catch (e) {
-    error = String(e);
+    error = errorText(e);
   }
   if (id !== session) return false;
   await load();
@@ -50,7 +51,7 @@ async function run(command: string, args: Record<string, unknown>): Promise<bool
 
 async function load(): Promise<void> {
   note.textContent = "";
-  save.textContent = "Save with session";
+  save.textContent = t("Save with session");
   await fetchList();
 }
 
@@ -68,17 +69,17 @@ async function fetchList(): Promise<void> {
         const row = document.createElement("div");
         const text = document.createElement("span");
         text.textContent = describe(item);
-        const remove = button("Remove", () => {
+        const remove = button(t("Remove"), () => {
           remove.disabled = true;
           void run("remove_forward", { forward: item.id });
         });
-        remove.setAttribute("aria-label", `Remove ${text.textContent}`);
+        remove.setAttribute("aria-label", t("Remove {}", text.textContent));
         row.append(text, remove);
         return row;
       }),
     );
   } catch (e) {
-    if (id === session && mine === turn) note.textContent = String(e);
+    if (id === session && mine === turn) note.textContent = errorText(e);
   }
 }
 
@@ -112,12 +113,13 @@ toggle.onclick = () => {
 save.onclick = async () => {
   save.disabled = true;
   if (await run("save_forwards", { profile })) {
-    save.textContent = "Saved";
+    save.textContent = t("Saved");
     void refresh();
   }
   save.disabled = false;
 };
 $("forwards-close").onclick = () => box.close();
+document.addEventListener("language", () => (save.textContent = t("Save with session")));
 form.onsubmit = async (e) => {
   e.preventDefault();
   const add = form.querySelector<HTMLButtonElement>(".primary")!;

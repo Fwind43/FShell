@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { $, ask, button } from "./dom";
+import { errorText, t } from "./i18n";
 
 let last = 0;
 
@@ -18,20 +19,20 @@ export async function transfer(
   const name = document.createElement("span");
   const bar = document.createElement("progress");
   const state = document.createElement("span");
-  const stop = button("Cancel", () => {
+  const stop = button(t("Cancel"), () => {
     // The server finishes the writes already sent before it removes the partial file.
     stop.disabled = true;
     progress.onmessage = () => {};
-    state.textContent = "Cancelling";
+    state.textContent = t("Cancelling");
     void invoke("cancel_transfer", { transfer: number });
   });
   const progress = new Channel<[number, number]>();
   row.className = "transfer";
   name.className = "name";
-  name.textContent = `${upload ? "Upload" : "Download"} ${remote.split("/").pop()}`;
+  name.textContent = t(upload ? "Upload {}" : "Download {}", remote.split("/").pop()!);
   name.title = `${local}\n${remote}`;
   state.className = "state";
-  state.textContent = "Starting";
+  state.textContent = t("Starting");
   bar.setAttribute("aria-label", name.textContent);
   row.append(name, stop, bar, state);
   $("transfers").append(row);
@@ -55,16 +56,16 @@ export async function transfer(
     row.remove();
     const folder = failure.startsWith("The folder ");
     const replace = folder
-      ? await ask(`${failure} Merge into it and replace files with the same name?`, "Merge")
-      : await ask(`${remote} already exists. Replace it?`, "Replace");
+      ? await ask(t("{} Merge into it and replace files with the same name?", errorText(failure)), t("Merge"))
+      : await ask(t("{} already exists. Replace it?", remote), t("Replace"));
     return replace === undefined ? undefined : transfer(id, upload, local, remote, true);
   }
   bar.remove();
-  state.textContent = failure || (missed.length ? `Done, ${missed.length} not copied` : "Done");
+  state.textContent = failure ? errorText(failure) : missed.length ? t("Done, {} not copied", missed.length) : t("Done");
   // The full list could be huge.
-  state.title = missed.slice(0, 30).join("\n") + (missed.length > 30 ? `\nand ${missed.length - 30} more` : "");
+  state.title = missed.slice(0, 30).map(errorText).join("\n") + (missed.length > 30 ? `\n${t("and {} more", missed.length - 30)}` : "");
   row.classList.toggle("error", failure !== "" || missed.length > 0);
-  stop.textContent = "Dismiss";
+  stop.textContent = t("Dismiss");
   stop.disabled = false;
   stop.onclick = () => row.remove();
   if (!failure && !missed.length) setTimeout(() => row.remove(), 4000);

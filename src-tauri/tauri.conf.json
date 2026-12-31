@@ -33,6 +33,14 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "windows": {
+      "nsis": {
+        "languages": ["English", "SimpChinese"]
+      },
+      "wix": {
+        "language": ["en-US", "zh-CN"]
+      }
+    },
     "macOS": {
       "signingIdentity": "-"
     }

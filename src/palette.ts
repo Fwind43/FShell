@@ -1,4 +1,5 @@
 import { $ } from "./dom";
+import { t } from "./i18n";
 
 export interface Choice {
   name: string;
@@ -46,7 +47,7 @@ function render(): void {
       return el;
     }),
   );
-  $("palette-note").textContent = shown.length ? "" : "No matches.";
+  $("palette-note").textContent = shown.length ? "" : t("No matches.");
   select(0);
 }
 

@@ -1,9 +1,10 @@
 import "@xterm/xterm/css/xterm.css";
 import "./style.css";
 import "./resize";
-import { $, button } from "./dom";
+import { $, button, changed } from "./dom";
 import { toggleFiles } from "./files";
 import { openFind } from "./find";
+import { currentLanguage, onLanguage, setLanguage, t } from "./i18n";
 import { drawIcons } from "./icons";
 import "./keys";
 import { mobile } from "./platform";
@@ -89,13 +90,28 @@ const commands = allCommands.filter(({ desktop }) => !(mobile && desktop));
 const mac = navigator.platform.startsWith("Mac");
 const chord = `${mac ? "Cmd" : "Ctrl"}+Shift+`;
 const keys = ({ code }: Command) => (code ? chord + code.slice(3) : "");
-for (const el of document.querySelectorAll<HTMLElement>("[title*='Ctrl+Shift+']")) el.title = el.title.replace("Ctrl+Shift+", chord);
+const titled = document.querySelectorAll<HTMLElement>("[title*='Ctrl+Shift+']");
+onLanguage(() => {
+  for (const el of titled) el.title = el.title.replace("Ctrl+Shift+", chord);
+});
+
+/** Named in the language it switches to, so it can be read by whoever needs it. */
+const otherLanguage = () => (currentLanguage() === "zh" ? "Switch to English" : "切换到中文");
+const switchLanguage = () => setLanguage(currentLanguage() === "zh" ? "en" : "zh");
+$("language").onclick = switchLanguage;
+onLanguage(() => {
+  $("language").textContent = currentLanguage() === "zh" ? "English" : "中文";
+  $("language").title = otherLanguage();
+  $("language").lang = currentLanguage() === "zh" ? "en" : "zh-CN";
+  changed();
+});
 
 function openPalette(): void {
   showPalette([
-    ...openTabs().filter((tab) => tab !== activeTab()).map((tab) => ({ name: `Go to ${tab.title}`, detail: "Open tab", run: () => activate(tab) })),
+    ...openTabs().filter((tab) => tab !== activeTab()).map((tab) => ({ name: t("Go to {}", tab.title), detail: t("Open tab"), run: () => activate(tab) })),
     ...savedSessions(),
-    ...commands.filter(({ when }) => !when || when()).map((command) => ({ name: command.name, detail: keys(command), run: command.run })),
+    ...commands.filter(({ when }) => !when || when()).map((command) => ({ name: t(command.name), detail: keys(command), run: command.run })),
+    { name: otherLanguage(), detail: "", run: switchLanguage },
   ]);
 }
 $("show-commands").onclick = openPalette;
@@ -109,18 +125,19 @@ const withShift: Record<string, () => void> = {
 };
 for (const { code, run } of commands) if (code) withShift[code] = run;
 
-$("empty-actions").append(button("New session", newSession));
+const starts: [string, () => void][] = [["New session", newSession]];
 if (!mobile) {
-  $("empty-actions").prepend(button("Local terminal", openLocal));
-  $("empty-actions").append(button("SSH address", () => address.focus()));
+  starts.unshift(["Local terminal", openLocal]);
+  starts.push(["SSH address", () => address.focus()]);
 }
+onLanguage(() => $("empty-actions").replaceChildren(...starts.map(([name, run]) => button(t(name), run))));
 const shortcuts = commands.filter(({ code }) => code).map((command) => [command.name, keys(command)]);
 shortcuts.push(["All commands", `${chord}P`], ["Next tab", "Ctrl+Tab"], ["Move between panes", `${chord}Arrow`]);
 for (const [name, combo] of shortcuts) {
   const row = document.createElement("div");
   const term = document.createElement("dt");
   const detail = document.createElement("dd");
-  term.textContent = name;
+  onLanguage(() => (term.textContent = t(name)));
   detail.textContent = combo;
   row.append(term, detail);
   $("shortcuts").append(row);

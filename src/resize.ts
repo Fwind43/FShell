@@ -1,4 +1,5 @@
 import { $ } from "./dom";
+import { onLanguage, t } from "./i18n";
 
 const MIN = 160;
 const MAX = 560;
@@ -10,10 +11,12 @@ function resizable(id: string, label: string, normal: number, side: 1 | -1): voi
   const bar = document.createElement("div");
   bar.className = "sizer";
   bar.tabIndex = 0;
-  bar.title = "Drag to resize, double-click to reset";
+  onLanguage(() => {
+    bar.title = t("Drag to resize, double-click to reset");
+    bar.setAttribute("aria-label", t(label));
+  });
   bar.setAttribute("role", "separator");
   bar.setAttribute("aria-orientation", "vertical");
-  bar.setAttribute("aria-label", label);
   bar.setAttribute("aria-controls", id);
   bar.setAttribute("aria-valuemin", String(MIN));
   bar.setAttribute("aria-valuemax", String(MAX));

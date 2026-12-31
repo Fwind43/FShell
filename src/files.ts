@@ -3,6 +3,7 @@ import { basename, join as joinLocal } from "@tauri-apps/api/path";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as pick, save } from "@tauri-apps/plugin-dialog";
 import { $, ask, menu } from "./dom";
+import { errorText, t } from "./i18n";
 import { icon } from "./icons";
 import { mobile } from "./platform";
 import { size, transfer } from "./transfers";
@@ -39,7 +40,7 @@ async function open(target: string): Promise<void> {
   if (id === undefined) return;
   const from = id;
   const mine = ++turn;
-  if (!path) say("Loading files");
+  if (!path) say(t("Loading files"));
   panel.setAttribute("aria-busy", "true");
   try {
     const found = await invoke<{ path: string; entries: Entry[] }>("list_files", { id: from, path: target });
@@ -47,12 +48,12 @@ async function open(target: string): Promise<void> {
     if (mine !== turn) return;
     path = found.path;
     places.set(from, path);
-    say(found.entries.length ? "" : "This folder is empty.");
+    say(found.entries.length ? "" : t("This folder is empty."));
     found.entries.sort((a, b) => Number(b.dir) - Number(a.dir) || order.compare(a.name, b.name));
     list.replaceChildren(...found.entries.map(row));
   } catch (error) {
     if (mine !== turn) return;
-    say(String(error), true);
+    say(errorText(error), true);
   }
   panel.removeAttribute("aria-busy");
   pathBox.value = path;
@@ -70,19 +71,19 @@ async function change(command: string, args: Record<string, unknown>): Promise<v
   }
   if (id !== from || path !== where) return;
   await open(where);
-  if (failure !== undefined && id === from) say(String(failure), true);
+  if (failure !== undefined && id === from) say(errorText(failure), true);
 }
 
 async function rename(name: string): Promise<void> {
   const from = join(name);
-  const to = await ask(`Rename ${name}`, "Rename", name);
+  const to = await ask(t("Rename {}", name), t("Rename"), name);
   if (to && to !== name) await change("rename_file", { from, to: from.slice(0, -name.length) + to });
 }
 
 async function remove({ name, dir, link }: Entry): Promise<void> {
   const target = join(name);
-  const inside = dir && !link ? " and everything in it" : "";
-  if ((await ask(`Delete ${target}${inside}? This cannot be undone.`, "Delete")) !== undefined) {
+  const question = dir && !link ? "Delete {} and everything in it? This cannot be undone." : "Delete {}? This cannot be undone.";
+  if ((await ask(t(question, target), t("Delete"))) !== undefined) {
     await change("remove_file", { path: target });
   }
 }
@@ -92,7 +93,7 @@ async function download({ name, dir }: Entry): Promise<void> {
   const remote = join(name);
   const safe = name.replace(/[<>:"\\|?*]/g, "_");
   if (dir) {
-    const parent = await pick({ directory: true, title: `Download ${name} into` });
+    const parent = await pick({ directory: true, title: t("Download {} into", name) });
     if (parent && from !== undefined) await transfer(from, false, await joinLocal(parent, safe), remote, false);
     return;
   }
@@ -114,7 +115,7 @@ function row(entry: Entry): HTMLButtonElement {
   const name = document.createElement("span");
   el.type = "button";
   el.className = entry.dir ? "file dir" : "file";
-  el.title = entry.usable ? entry.name : `${entry.name}\nThis name is not valid UTF-8, so it cannot be used here.`;
+  el.title = entry.usable ? entry.name : `${entry.name}\n${t("This name is not valid UTF-8, so it cannot be used here.")}`;
   el.disabled = !entry.usable;
   name.className = "name";
   name.textContent = entry.dir ? `${entry.name}/` : entry.name;
@@ -128,9 +129,9 @@ function row(entry: Entry): HTMLButtonElement {
   // Placed first by the style sheet.
   el.append(icon(entry.dir ? "folder" : "file"));
   const actions = (x: number, y: number) => menu(x, y, [
-    ["Download", () => void download(entry)],
-    ["Rename", () => void rename(entry.name)],
-    ["Delete", () => void remove(entry)],
+    [t("Download"), () => void download(entry)],
+    [t("Rename"), () => void rename(entry.name)],
+    [t("Delete"), () => void remove(entry)],
   ]);
   el.onclick = () => {
     if (entry.dir) return void open(join(entry.name));
@@ -175,6 +176,9 @@ export function toggleFiles(): void {
 
 toggle.onclick = toggleFiles;
 $("files-refresh").onclick = () => void open(path);
+document.addEventListener("language", () => {
+  if (path) void open(path);
+});
 $("files-up").onclick = () => void open(path.replace(/\/[^/]*\/?$/, "") || "/");
 async function pickUpload(directory: boolean): Promise<void> {
   const from = id;
@@ -199,7 +203,7 @@ $("files-mkdir").onclick = async () => {
   if (!path) return;
   const from = id;
   const where = path;
-  const name = await ask("New folder", "Create", "");
+  const name = await ask(t("New folder"), t("Create"), "");
   if (name && id === from && path === where) await change("make_dir", { path: join(name) });
 };
 pathBox.onkeydown = (e) => {

@@ -1,5 +1,6 @@
 import { ctrlArmed, onCtrl, setCtrl } from "./ctrl";
 import { $, button } from "./dom";
+import { onLanguage, t } from "./i18n";
 import { activeTab } from "./panes";
 import { mobile } from "./platform";
 
@@ -15,7 +16,7 @@ function arrow(letter: string): void {
 
 function key(label: string, name: string, run: () => void): HTMLButtonElement {
   const el = button(label, run);
-  el.setAttribute("aria-label", name);
+  onLanguage(() => el.setAttribute("aria-label", t(name)));
   // Taking the focus would close the touch keyboard.
   el.onmousedown = (e) => e.preventDefault();
   return el;

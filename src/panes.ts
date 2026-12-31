@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ITheme } from "@xterm/xterm";
 import { $, button, changed, menu } from "./dom";
+import { errorText, t } from "./i18n";
 import { follow } from "./files";
 import { followForwards, forwardsChanged } from "./forwards";
 import { icon } from "./icons";
@@ -28,6 +29,9 @@ let active: Tab | undefined;
 export const activeTab = () => active;
 export const openTabs = (): readonly Tab[] => tabs;
 export const openPanes = () => tabs.flatMap((tab) => tab.panes);
+export const stateNames = { connecting: "Connecting", waiting: "Waiting for your answer", connected: "Connected", ended: "Disconnected" };
+
+document.addEventListener("language", () => tabs.forEach((tab) => tab.sync()));
 
 class Pane {
   readonly element = document.createElement("section");
@@ -84,12 +88,12 @@ class Pane {
         break;
       case "hostKey":
         this.ask(
-          `First connection to ${event.host}:${event.port}. Check this fingerprint with the server owner.\n${event.algorithm} ${event.fingerprint}`,
-          [], "Trust and connect",
+          `${t("First connection to {}. Check this fingerprint with the server owner.", `${event.host}:${event.port}`)}\n${event.algorithm} ${event.fingerprint}`,
+          [], t("Trust and connect"),
         );
         break;
       case "prompt":
-        this.ask([event.title, event.instructions].filter(Boolean).join("\n"), event.prompts, "Continue");
+        this.ask([event.title, event.instructions].filter(Boolean).join("\n"), event.prompts, t("Continue"));
         break;
       case "exit":
         this.onExit(event.message, event.code);
@@ -100,15 +104,15 @@ class Pane {
     if (this.target.kind === "local" && !message && code === 0) return this.tab.closePane(this);
     this.ended = true;
     this.connected = false;
-    const bar = this.show("div", message || `Session ended${code === null ? "" : ` with code ${code}`}.`);
+    const bar = this.show("div", message ? errorText(message) : code === null ? t("Session ended.") : t("Session ended with code {}.", code));
     bar.classList.toggle("error", message !== "");
     if (this.target.kind === "ssh" && message.startsWith("The host key of")) {
       const { host, port } = this.target.options;
-      bar.append(button("Forget old key", () => {
+      bar.append(button(t("Forget old key"), () => {
         invoke("forget_host", { host, port }).then(() => this.connect(), (e) => this.onExit(String(e), null));
       }));
     }
-    bar.append(button("Reconnect", () => this.connect()), button("Close", () => this.tab.closePane(this)));
+    bar.append(button(t("Reconnect"), () => this.connect()), button(t("Close"), () => this.tab.closePane(this)));
     this.tab.sync();
   }
 
@@ -120,7 +124,7 @@ class Pane {
       const input = document.createElement("input");
       input.type = prompt.echo ? "text" : "password";
       input.autocomplete = "off";
-      label.append(prompt.label, input);
+      label.append(errorText(prompt.label), input);
       form.append(label);
       return input;
     });
@@ -133,7 +137,7 @@ class Pane {
       e.preventDefault();
       finish(inputs.map((input) => input.value));
     };
-    form.append(button(submit), button("Cancel", () => finish(null)));
+    form.append(button(submit), button(t("Cancel"), () => finish(null)));
     // Answering must be deliberate, so a host key question focuses Cancel.
     this.waiting = true;
     this.tab.sync();
@@ -193,14 +197,14 @@ export class Tab {
       e.preventDefault();
       activate(this);
       menu(e.clientX, e.clientY, [
-        ["Duplicate", () => void new Tab(this.current.target, this.current.title)],
+        [t("Duplicate"), () => void new Tab(this.current.target, this.current.title)],
         ...(mobile ? [] : [
-          ["Split right", () => this.split("row")],
-          ["Split down", () => this.split("column")],
+          [t("Split right"), () => this.split("row")],
+          [t("Split down"), () => this.split("column")],
         ] as [string, () => void][]),
-        ["Rename", () => this.rename()],
-        ["Close", () => this.close()],
-        ["Close others", () => [...tabs].forEach((tab) => tab !== this && tab.close())],
+        [t("Rename"), () => this.rename()],
+        [t("Close"), () => this.close()],
+        [t("Close others"), () => [...tabs].forEach((tab) => tab !== this && tab.close())],
       ]);
     };
     this.view.className = "view";
@@ -212,7 +216,7 @@ export class Tab {
   }
 
   get title(): string {
-    return this.name ?? this.current.title;
+    return this.name ?? (this.current.target.kind === "local" ? t("Local") : this.current.title);
   }
 
   split(direction: Direction): void {
@@ -309,9 +313,9 @@ export class Tab {
   sync(): void {
     const { title } = this;
     this.label.textContent = title;
-    this.label.title = `${title} (${this.current.state})`;
+    this.label.title = `${title} (${t(stateNames[this.current.state])})`;
     this.head.dataset.state = this.current.state;
-    this.closer.setAttribute("aria-label", `Close ${title}`);
+    this.closer.setAttribute("aria-label", t("Close {}", title));
     this.label.setAttribute("aria-selected", String(active === this));
     this.head.classList.toggle("active", active === this);
     this.head.classList.toggle("ended", this.panes.every((pane) => pane.ended));
@@ -328,7 +332,7 @@ export class Tab {
   private rename(): void {
     const input = document.createElement("input");
     input.value = this.label.textContent ?? "";
-    input.setAttribute("aria-label", "Tab name");
+    input.setAttribute("aria-label", t("Tab name"));
     const finish = (keep: boolean) => {
       input.onblur = null;
       if (keep) this.name = input.value.trim() || undefined;

@@ -1,0 +1,296 @@
+/** English text is the key, so anything without an entry here is shown in English. */
+const zh: Record<string, string> = {
+  // index.html
+  "Files": "文件",
+  "Forwards": "转发",
+  "Connect": "连接",
+  "New": "新建",
+  "No open sessions": "没有打开的会话",
+  "Previous": "上一个",
+  "Next": "下一个",
+  "Commands": "命令",
+  "Upload": "上传",
+  "Upload folder": "上传文件夹",
+  "New folder": "新建文件夹",
+  "Port forwards": "端口转发",
+  "Type": "类型",
+  "Local (-L)": "本地 (-L)",
+  "Remote (-R)": "远程 (-R)",
+  "Dynamic SOCKS5 (-D)": "动态 SOCKS5 (-D)",
+  "Listen address": "监听地址",
+  "Listen port": "监听端口",
+  "Target host": "目标主机",
+  "Target port": "目标端口",
+  "Add": "添加",
+  "Save with session": "随会话保存",
+  "Close": "关闭",
+  "New session": "新建会话",
+  "Serial": "串口",
+  "Host": "主机",
+  "Port": "端口",
+  "User": "用户名",
+  "Password": "密码",
+  "Forget the saved password": "删除已保存的密码",
+  "Private key path": "私钥路径",
+  "Forward X11 to this computer": "把 X11 转发到这台电脑",
+  "The password goes to your system credential store, not to a file.": "密码保存在系统的凭据库里，不会写进文件。",
+  "Serial port": "串口",
+  "Baud rate": "波特率",
+  "Data bits": "数据位",
+  "Stop bits": "停止位",
+  "Parity": "校验",
+  "None": "无",
+  "Odd": "奇校验",
+  "Even": "偶校验",
+  "Flow control": "流控",
+  "Name": "名称",
+  "Group": "分组",
+  "Save and connect": "保存并连接",
+  "Save": "保存",
+  "Cancel": "取消",
+  "Saved sessions": "已保存的会话",
+  "Toggle saved sessions": "显示或隐藏已保存的会话",
+  "Sessions": "会话",
+  "New local terminal": "新建本地终端",
+  "Remote files": "远程文件",
+  "SSH address": "SSH 地址",
+  "Use a private key file": "使用私钥文件",
+  "Find a session": "查找会话",
+  "Keyboard shortcuts": "快捷键",
+  "Find in terminal": "在终端中查找",
+  "Match case": "区分大小写",
+  "Columns × rows": "列 × 行",
+  "Terminal keys": "终端按键",
+  "Parent folder": "上级文件夹",
+  "Remote path": "远程路径",
+  "Refresh": "刷新",
+  "Transfers": "传输",
+  "Any free port": "任意空闲端口",
+  "Open these forwards every time this session connects": "每次连接这个会话时都打开这些转发",
+  "Host name or address, without the user": "主机名或地址，不含用户名",
+  "Needs an X server on this computer, such as VcXsrv, Xming or XQuartz": "这台电脑上需要有 X 服务器，例如 VcXsrv、Xming 或 XQuartz",
+  "Find a command, tab or session": "查找命令、标签页或会话",
+  "Results": "结果",
+
+  // Commands and shortcuts
+  "Connect to an SSH address": "连接 SSH 地址",
+  "Copy selection": "复制选中内容",
+  "Split right": "向右拆分",
+  "Split down": "向下拆分",
+  "Close pane": "关闭窗格",
+  "Show or hide sessions": "显示或隐藏会话",
+  "Show or hide files": "显示或隐藏文件",
+  "Local": "本地",
+  "Local terminal": "本地终端",
+  "All commands": "所有命令",
+  "Next tab": "下一个标签页",
+  "Move between panes": "在窗格间移动",
+  "Go to {}": "转到 {}",
+  "Open tab": "已打开的标签页",
+  "No matches.": "没有匹配项。",
+  "No matches": "没有匹配项",
+
+  // Files and transfers
+  "Loading files": "正在加载文件",
+  "This folder is empty.": "这个文件夹是空的。",
+  "Rename {}": "重命名 {}",
+  "Rename": "重命名",
+  "Delete {}? This cannot be undone.": "删除 {}？此操作无法撤销。",
+  "Delete {} and everything in it? This cannot be undone.": "删除 {} 及其中的所有内容？此操作无法撤销。",
+  "Delete": "删除",
+  "Download {} into": "选择 {} 的下载位置",
+  "This name is not valid UTF-8, so it cannot be used here.": "这个名称不是有效的 UTF-8，无法在这里使用。",
+  "Download": "下载",
+  "Create": "创建",
+  "Upload {}": "上传 {}",
+  "Download {}": "下载 {}",
+  "Cancelling": "正在取消",
+  "Starting": "正在开始",
+  "{} Merge into it and replace files with the same name?": "{}要合并进去并替换同名文件吗？",
+  "Merge": "合并",
+  "{} already exists. Replace it?": "{} 已存在。要替换吗？",
+  "Replace": "替换",
+  "Done, {} not copied": "已完成，{} 项未复制",
+  "Done": "已完成",
+  "Dismiss": "关闭",
+  "and {} more": "还有 {} 项",
+
+  // Port forwards
+  "Local {} to {} (server side)": "本地 {} 到 {}（服务器一侧）",
+  "Remote {} to {} (this side)": "远程 {} 到 {}（本机一侧）",
+  "SOCKS5 on {}": "SOCKS5，监听 {}",
+  "Remove": "移除",
+  "Remove {}": "移除 {}",
+  "Saved": "已保存",
+
+  // Terminal panes and tabs
+  "First connection to {}. Check this fingerprint with the server owner.": "首次连接 {}。请向服务器管理员核对这个指纹。",
+  "Trust and connect": "信任并连接",
+  "Continue": "继续",
+  "Session ended.": "会话已结束。",
+  "Session ended with code {}.": "会话已结束，退出码 {}。",
+  "Forget old key": "删除旧密钥",
+  "Reconnect": "重新连接",
+  "Duplicate": "复制",
+  "Close others": "关闭其他标签页",
+  "Close {}": "关闭 {}",
+  "Tab name": "标签页名称",
+  "Drag to resize, double-click to reset": "拖动调整宽度，双击恢复默认",
+  "Sessions width": "会话栏宽度",
+  "Files width": "文件栏宽度",
+  "Ctrl, for the next key": "Ctrl，作用于下一个按键",
+  "Left": "左",
+  "Down": "下",
+  "Up": "上",
+  "Right": "右",
+
+  // Saved sessions
+  "Connect to {}": "连接 {}",
+  "Connected": "已连接",
+  "No saved sessions yet.": "还没有保存的会话。",
+  "Clear search": "清除搜索",
+  "No matching sessions.": "没有匹配的会话。",
+  "Edit": "编辑",
+  "{} copy": "{} 副本",
+  "Delete {}": "删除 {}",
+  "Keep": "保留",
+  "Actions for {}": "{} 的操作",
+  "Edit session": "编辑会话",
+  "Saved. Leave empty to keep it": "已保存，留空则不变",
+  "Optional, asked when needed": "可选，需要时会询问",
+
+  // Status bar
+  "Connecting": "正在连接",
+  "Waiting for your answer": "等待你的回应",
+  "Disconnected": "已断开",
+  "No open session": "没有打开的会话",
+  "{} port forward": "{} 个端口转发",
+  "{} port forwards": "{} 个端口转发",
+};
+
+/** Messages from the Rust side. The first match wins, so the more specific ones come first. */
+const errors: Record<string, string> = {
+  "The host key of {} has changed (now {}). Someone may be intercepting the connection. If the change is expected, forget the old key and connect again.":
+    "{} 的主机密钥已改变（现在是 {}）。连接可能正被人截获。如果这个改变在意料之中，请删除旧密钥后重新连接。",
+  "Host key was not accepted.": "主机密钥未被接受。",
+  "Authentication cancelled.": "已取消身份验证。",
+  "Key passphrase": "私钥口令",
+  "Cannot unlock the private key": "无法解锁私钥",
+  "Cannot read private key {}": "无法读取私钥 {}",
+  "Authentication failed for {}.": "{} 身份验证失败。",
+  "Connection to {} timed out.": "连接 {} 超时。",
+  "Cannot reach {}": "无法连接到 {}",
+  "SSH handshake failed": "SSH 握手失败",
+  "The server refused it.": "服务器拒绝了请求。",
+  "The server refused to start a shell.": "服务器拒绝启动 shell。",
+  "Connection lost.": "连接已断开。",
+  "The session is not connected.": "会话未连接。",
+  "The session is closed.": "会话已关闭。",
+  "The session was closed.": "会话已关闭。",
+  "Server port {} is already forwarded.": "服务器端口 {} 已经在转发。",
+  "The server refused to listen on port {}": "服务器拒绝监听端口 {}",
+  "Cannot listen on {}": "无法监听 {}",
+  "The server kept its port open": "服务器没有关闭它的端口",
+  "Cannot open the system credential store": "无法打开系统凭据库",
+  "Cannot remove the saved password": "无法删除已保存的密码",
+  "Cannot save the password": "无法保存密码",
+  "Cannot read the saved password": "无法读取已保存的密码",
+  "This session is no longer saved.": "这个会话已不在保存列表中。",
+  "{} data bits are not supported.": "不支持 {} 位数据位。",
+  "{} stop bits are not supported.": "不支持 {} 位停止位。",
+  "Could not open {}": "无法打开 {}",
+  "The device was disconnected": "设备已断开",
+  "Could not write to the device": "无法写入设备",
+  "The server does not offer SFTP.": "服务器不提供 SFTP。",
+  "SFTP did not start": "SFTP 未能启动",
+  "The directory name is not UTF-8": "目录名不是 UTF-8",
+  "The file name is not UTF-8": "文件名不是 UTF-8",
+  "The file ended early, after {} of {} bytes.": "文件提前结束，只读到 {} / {} 字节。",
+  "Not a file path": "不是文件路径",
+  "The folder {} already exists.": "文件夹 {} 已存在。",
+  "{} already exists.": "{} 已存在。",
+  "{} is a directory.": "{} 是一个目录。",
+  "{} is not a file.": "{} 不是文件。",
+  "The upload was kept as {}": "已上传的内容保留为 {}",
+  "{}: the name cannot be used here": "{}：这个名称无法在这里使用",
+  "{}: link to a folder": "{}：指向文件夹的链接",
+  "{}: not a regular file": "{}：不是普通文件",
+  "{}: another file has the same name here": "{}：这里已有同名文件",
+  "{}: the name is not valid Unicode": "{}：名称不是有效的 Unicode",
+  "Cannot create {}": "无法创建 {}",
+};
+
+export type Language = "zh" | "en";
+
+const stored = localStorage.getItem("language");
+let language: Language =
+  stored === "zh" || stored === "en" ? stored : navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
+
+function fill(text: string, values: (string | number)[]): string {
+  let next = 0;
+  return text.replace(/\{\}/g, () => String(values[next++]));
+}
+
+/** Translates `text` and puts `values` in place of each `{}`, in order. */
+export function t(text: string, ...values: (string | number)[]): string {
+  return fill((language === "zh" && zh[text]) || text, values);
+}
+
+let patterns: [RegExp, string][] | undefined;
+
+/** Translates a message from the Rust side for display. Compare against the original, not this. */
+export function errorText(error: unknown): string {
+  const text = String(error);
+  if (language !== "zh") return text;
+  patterns ??= Object.entries(errors).map(([from, to]) => {
+    const body = from.replace(/\.$/, "").split("{}").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("(.+?)");
+    // Rust appends the cause after a colon.
+    return [new RegExp(`^${body}\\.?(?:: ([\\s\\S]+))?$`), to];
+  });
+  for (const [pattern, to] of patterns) {
+    const found = pattern.exec(text);
+    if (!found) continue;
+    const cause = found.pop();
+    const main = fill(to, found.slice(1));
+    return cause ? `${main.replace(/。$/, "")}：${errorText(cause)}` : main;
+  }
+  return text;
+}
+
+/** Text and attributes of index.html, kept in English so the language can change back. */
+const fixed: { text: string; set: (text: string) => void }[] = [];
+const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+while (walker.nextNode()) {
+  const node = walker.currentNode as Text;
+  const text = node.data.trim();
+  const [before, after] = text ? node.data.split(text) : [];
+  if (text in zh) fixed.push({ text, set: (value) => (node.data = before + value + after) });
+}
+for (const name of ["title", "aria-label", "placeholder"]) {
+  for (const el of document.body.querySelectorAll(`[${name}]`)) {
+    // A shortcut in brackets stays as it is.
+    const [, text, keys = ""] = /^(.*?)( \((?:Ctrl|Esc)[^)]*\))?$/.exec(el.getAttribute(name)!)!;
+    if (text in zh) fixed.push({ text, set: (value) => el.setAttribute(name, value + keys) });
+  }
+}
+
+function apply(): void {
+  document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
+  for (const { text, set } of fixed) set(t(text));
+}
+apply();
+
+export const currentLanguage = () => language;
+
+/** Runs `draw` now and after every change of language. */
+export function onLanguage(draw: () => void): void {
+  draw();
+  document.addEventListener("language", draw);
+}
+
+export function setLanguage(to: Language): void {
+  language = to;
+  localStorage.setItem("language", to);
+  apply();
+  document.dispatchEvent(new Event("language"));
+}

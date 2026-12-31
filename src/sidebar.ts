@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { $, button, menu } from "./dom";
+import { errorText, t } from "./i18n";
 import { icon } from "./icons";
 import { openPanes, Tab } from "./panes";
 import { mobile } from "./platform";
@@ -39,7 +40,7 @@ function connect({ id, name, host, port, user, keyPath, x11, serial }: Profile):
 }
 
 export const savedSessions = () =>
-  profiles.map((profile) => ({ name: `Connect to ${profile.name}`, detail: address(profile), run: () => connect(profile) }));
+  profiles.map((profile) => ({ name: t("Connect to {}", profile.name), detail: address(profile), run: () => connect(profile) }));
 export const newSession = () => edit();
 
 function note(text: string, ...actions: HTMLElement[]): void {
@@ -57,17 +58,18 @@ function mark(): void {
     const on = live.some((target) =>
       target.kind === "ssh" ? target.profile === profile.id : target.kind === "serial" && target.options.path === profile.serial?.path);
     el.classList.toggle("live", on);
-    (el.firstElementChild as HTMLElement).title = address(profile) + (on ? "\nConnected" : "");
+    (el.firstElementChild as HTMLElement).title = address(profile) + (on ? `\n${t("Connected")}` : "");
   }
 }
 document.addEventListener("sessions", mark);
+document.addEventListener("language", render);
 
 export async function refresh(): Promise<void> {
   try {
     profiles = await invoke<Profile[]>("list_profiles");
     render();
   } catch (error) {
-    note(String(error));
+    note(errorText(error));
   }
 }
 
@@ -79,14 +81,14 @@ function render(): void {
       return words.every((word) => text.includes(word));
     })
     .sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name, undefined, { numeric: true }));
-  if (!profiles.length) return note("No saved sessions yet.", button("New session", () => edit()));
+  if (!profiles.length) return note(t("No saved sessions yet."), button(t("New session"), () => edit()));
   if (!shown.length) {
-    const clear = button("Clear search", () => {
+    const clear = button(t("Clear search"), () => {
       filter.value = "";
       render();
       filter.focus();
     });
-    return note("No matching sessions.", clear);
+    return note(t("No matching sessions."), clear);
   }
   const groups = new Map<string, HTMLElement[]>();
   for (const profile of shown) groups.set(profile.group, [...(groups.get(profile.group) ?? []), row(profile)]);
@@ -115,17 +117,17 @@ function row(profile: Profile): HTMLElement {
   el.dataset.id = profile.id;
   const actions = (x: number, y: number) =>
     menu(x, y, [
-      ["Connect", () => connect(profile)],
-      ["Edit", () => edit(profile)],
-      ["Duplicate", () => edit({ ...profile, name: `${profile.name} copy`, hasPassword: false }, true)],
-      ["Delete", () => menu(x, y, [[`Delete ${profile.name}`, () => void remove(profile)], ["Keep", () => {}]])],
+      [t("Connect"), () => connect(profile)],
+      [t("Edit"), () => edit(profile)],
+      [t("Duplicate"), () => edit({ ...profile, name: t("{} copy", profile.name), hasPassword: false }, true)],
+      [t("Delete"), () => menu(x, y, [[t("Delete {}", profile.name), () => void remove(profile)], [t("Keep"), () => {}]])],
     ]);
   const more = button("⋯", () => {
     const r = more.getBoundingClientRect();
     actions(r.left, r.bottom);
   });
   more.className = "more";
-  more.setAttribute("aria-label", `Actions for ${profile.name}`);
+  more.setAttribute("aria-label", t("Actions for {}", profile.name));
   el.oncontextmenu = (e) => {
     e.preventDefault();
     actions(e.clientX, e.clientY);
@@ -139,7 +141,7 @@ async function remove(profile: Profile): Promise<void> {
     await invoke("delete_profile", { id: profile.id });
     await refresh();
   } catch (error) {
-    note(String(error));
+    note(errorText(error));
   }
 }
 
@@ -148,7 +150,7 @@ function edit(profile?: Profile, copy = false): void {
   editing = copy ? undefined : profile;
   source = profile;
   $("editor-error").textContent = "";
-  $("editor-title").textContent = editing ? "Edit session" : "New session";
+  $("editor-title").textContent = t(editing ? "Edit session" : "New session");
   if (profile) {
     for (const name of ["name", "group", "host", "user"] as const) field(name).value = profile[name];
     if (profile.serial) {
@@ -160,7 +162,7 @@ function edit(profile?: Profile, copy = false): void {
     field("keyPath").value = profile.keyPath ?? "";
     field("x11").checked = profile.x11;
   }
-  field("password").placeholder = editing?.hasPassword ? "Saved. Leave empty to keep it" : "Optional, asked when needed";
+  field("password").placeholder = t(editing?.hasPassword ? "Saved. Leave empty to keep it" : "Optional, asked when needed");
   $("forget-password").hidden = !editing?.hasPassword;
   const names = [...new Set(profiles.map((p) => p.group).filter(Boolean))];
   $("groups").replaceChildren(...names.map((name) => new Option(name)));
@@ -175,12 +177,12 @@ function showProtocol(): void {
     const fields = $<HTMLFieldSetElement>(id);
     fields.disabled = fields.hidden = !on;
   }
-  field("name").placeholder = serial ? "Serial port" : "user@host";
+  field("name").placeholder = serial ? t("Serial port") : "user@host";
   field(serial ? "path" : "host").focus();
   if (!serial) return;
   invoke<string[]>("list_serial_ports").then(
     (ports) => $("serial-ports").replaceChildren(...ports.map((port) => new Option(port))),
-    (error) => ($("editor-error").textContent = String(error)),
+    (error) => ($("editor-error").textContent = errorText(error)),
   );
 }
 
@@ -213,7 +215,7 @@ form.onsubmit = async (e) => {
   try {
     await invoke("save_profile", { profile, password });
   } catch (error) {
-    $("editor-error").textContent = String(error);
+    $("editor-error").textContent = errorText(error);
     return;
   }
   form.reset();
