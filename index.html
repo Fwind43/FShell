@@ -85,19 +85,19 @@
     <aside id="files" aria-label="Remote files" hidden>
       <div class="tools">
         <button id="files-up" title="Parent folder" aria-label="Parent folder" data-icon="up"></button>
-        <input id="files-path" aria-label="Remote path" autocomplete="off" spellcheck="false" />
         <button id="files-refresh" title="Refresh" aria-label="Refresh" data-icon="refresh"></button>
+        <button id="files-upload" title="Upload" aria-label="Upload" data-icon="upload"></button>
+        <button id="files-upload-folder" title="Upload folder" aria-label="Upload folder" data-icon="upload-folder"></button>
+        <button id="files-mkdir" title="New folder" aria-label="New folder" data-icon="new-folder"></button>
         <button id="files-side" title="Move files to the other side" aria-label="Move files to the other side" data-icon="side"></button>
       </div>
       <div class="tools">
-        <button id="files-upload">Upload</button>
-        <button id="files-upload-folder">Upload folder</button>
-        <button id="files-mkdir">New folder</button>
-        <label class="check"><input id="files-follow" type="checkbox" />Follow terminal folder</label>
+        <input id="files-path" aria-label="Remote path" autocomplete="off" spellcheck="false" />
       </div>
       <p id="files-note" role="status"></p>
       <div id="files-list"></div>
       <div id="transfers" aria-label="Transfers"></div>
+      <label class="check"><input id="files-follow" type="checkbox" />Follow terminal folder</label>
     </aside>
     <dialog id="forwards" aria-labelledby="forwards-title">
       <h2 id="forwards-title">Port forwards</h2>
