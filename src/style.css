@@ -9,6 +9,7 @@
   --accent: light-dark(#0b6b4b, #5ed6a0);
   --on-accent: light-dark(#ffffff, #0b1a14);
   --danger: light-dark(#a82a1e, #ff8d7a);
+  --term: #0f1518;
   font: 13px/1.4 "Bahnschrift", "Avenir Next", "Ubuntu", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
 }
 
@@ -17,7 +18,7 @@
 
 body {
   display: grid;
-  grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr) auto;
+  grid-template: auto auto minmax(0, 1fr) auto / auto minmax(0, 1fr) auto;
   height: 100vh;
   margin: 0;
   overflow: hidden;
@@ -49,21 +50,29 @@ header {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   min-width: 0;
-  padding: 5px 6px;
+  padding: 4px 6px;
   border-bottom: 1px solid var(--line);
-  background: var(--bar);
+  background: var(--surface);
 }
-#tabs { display: flex; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.group { display: flex; gap: 4px; margin-left: auto; padding-right: 8px; border-right: 1px solid var(--line); }
-#connect { display: flex; gap: 4px; margin-left: 2px; }
+.group { display: flex; gap: 2px; }
+:root:not(.mobile) header button { flex-direction: column; gap: 3px; min-width: 62px; height: 48px; padding: 0 8px; border-color: transparent; background: transparent; font-size: 12px; }
+:root:not(.mobile) header .icon { width: 20px; height: 20px; color: var(--accent); stroke-width: 1.2; }
+:root:not(.mobile) header button:hover:not(:disabled) { background: var(--bar); }
+:root:not(.mobile) header button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+:root:not(.mobile) .group { margin-left: 6px; padding-left: 6px; border-left: 1px solid var(--line); }
+
+#connect { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); }
 #toggle-key[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
-#address { width: 190px; }
-#key-path { width: 180px; }
+#address { flex: 1 1 0; min-width: 0; }
+#key-path { flex: 1 0 100%; min-width: 0; order: 1; }
+
+#tabs { display: flex; grid-area: 2 / 2; gap: 2px; min-width: 0; padding: 5px 6px 0; overflow-x: auto; scrollbar-width: none; background: var(--bar); }
+#tabs:empty { padding: 0; }
 
 .tab { position: relative; display: flex; flex: 0 0 auto; }
-.tab .kind { position: absolute; top: 5px; left: 8px; width: 16px; height: 16px; color: var(--muted); pointer-events: none; }
+.tab .kind { position: absolute; top: calc(50% - 8px); left: 8px; width: 16px; height: 16px; color: var(--muted); pointer-events: none; }
 .tab .kind::after {
   content: "";
   position: absolute;
@@ -84,18 +93,20 @@ header {
 .tab button { border-color: transparent; background: transparent; }
 .tab .title { max-width: 200px; padding-left: 31px; overflow: hidden; text-overflow: ellipsis; }
 .tab .close { padding: 0 7px; color: var(--muted); }
-.tab.active { border-radius: 3px; background: var(--surface); box-shadow: inset 0 -2px var(--accent); }
+/* The open tab runs into the terminal, so it takes the dark colours too. */
+.tab.active { --bar: var(--term); --muted: #8fa09d; --accent: #5ed6a0; --danger: #ff8d7a; border-radius: 5px 5px 0 0; background: var(--term); box-shadow: inset 0 2px var(--accent); color: #dbe4e2; }
+.tab:not(.active):hover { border-radius: 5px 5px 0 0; background: color-mix(in srgb, var(--surface) 60%, transparent); }
 .tab.ended .title { color: var(--muted); text-decoration: line-through; }
 .tab.attention .title { color: var(--accent); font-weight: 600; }
 
-#panes { grid-column: 2; }
+#panes { grid-area: 3 / 2; }
 #panes, .pane { position: relative; min-width: 0; min-height: 0; }
-.pane { display: grid; flex: 1 1 0; grid-template-rows: minmax(0, 1fr) auto; }
+.pane { display: grid; flex: 1 1 0; grid-template-rows: minmax(0, 1fr) auto; background: var(--term); }
 .terminal { min-width: 0; min-height: 0; margin: 4px 0 0 6px; overflow: hidden; }
 #status {
   display: flex;
   grid-column: 1 / -1;
-  grid-row: 3;
+  grid-row: 4;
   gap: 16px;
   min-width: 0;
   padding: 3px 10px;
@@ -164,23 +175,30 @@ header {
 .sizer { position: absolute; inset: 0 -3px 0 auto; z-index: 2; box-sizing: border-box; width: 6px; padding: 0 2px; background-clip: content-box; cursor: col-resize; touch-action: none; }
 #files .sizer { inset: 0 auto 0 -3px; }
 .sizer:hover, .sizer:active, .sizer:focus-visible { background-color: var(--accent); }
-#sidebar { display: flex; flex-direction: column; width: 210px; min-height: 0; border-right: 1px solid var(--line); background: var(--bar); }
+#sidebar { grid-area: 2 / 1 / 4 / 2; display: flex; flex-direction: column; width: 240px; min-height: 0; border-right: 1px solid var(--line); background: var(--surface); }
 .tools { display: flex; gap: 4px; padding: 6px; }
 #filter { flex: 1; min-width: 0; }
 #profiles { flex: 1; min-height: 0; padding: 0 6px 6px; overflow-y: auto; }
 #profiles p { margin: 6px 2px; color: var(--muted); overflow-wrap: anywhere; }
-summary { padding: 3px 2px; color: var(--muted); cursor: pointer; }
-details .profile { padding-left: 12px; }
+summary { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px 0 2px; border-radius: 3px; list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+summary:hover { background: var(--bar); }
+summary .icon { color: var(--accent); }
+summary .icon:first-child { width: 12px; height: 12px; color: var(--muted); }
+details[open] > summary .icon:first-child { transform: rotate(90deg); }
+summary span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+summary::after { content: attr(data-count); margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+details .profile { margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--line); }
 .profile { display: flex; }
 .profile button { border-color: transparent; background: transparent; }
-.profile button:first-child { display: block; position: relative; flex: 1; min-width: 0; height: 40px; padding: 3px 6px 18px 30px; overflow: hidden; text-align: left; text-overflow: ellipsis; }
-.profile button:first-child .icon { position: absolute; top: 12px; left: 8px; color: var(--muted); }
-.profile button:first-child::after { content: attr(data-address); position: absolute; right: 6px; bottom: 4px; left: 30px; overflow: hidden; color: var(--muted); font-size: 12px; font-weight: 400; text-overflow: ellipsis; }
+.profile button:first-child { display: block; position: relative; flex: 1; min-width: 0; padding: 0 6px 0 28px; overflow: hidden; text-align: left; text-overflow: ellipsis; }
+.profile button:first-child .icon { position: absolute; top: calc(50% - 8px); left: 6px; color: var(--muted); }
+.profile.live button:first-child { font-weight: 600; }
 .profile.live button:first-child::before {
   content: "";
   position: absolute;
-  top: 21px;
-  left: 19px;
+  top: calc(50% + 2px);
+  left: 17px;
   z-index: 1;
   width: 7px;
   height: 7px;
@@ -188,7 +206,7 @@ details .profile { padding-left: 12px; }
   background: var(--accent);
 }
 .profile .more { align-self: center; }
-.profile:hover { border-radius: 3px; background: var(--field); }
+.profile:hover { border-radius: 3px; background: var(--bar); }
 .profile .more { opacity: 0; }
 .profile:hover .more, .profile .more:focus-visible { opacity: 1; }
 
@@ -214,8 +232,12 @@ dialog footer { display: flex; flex-direction: row-reverse; gap: 6px; margin-top
 #editor-error { margin: 6px 0 0; color: var(--danger); overflow-wrap: anywhere; }
 #editor-error:empty { display: none; }
 
-#files { grid-column: 3; display: flex; flex-direction: column; width: 300px; min-height: 0; border-left: 1px solid var(--line); background: var(--bar); }
-#files .tools + .tools { padding-top: 0; }
+#files { grid-area: 2 / 3 / 4 / 4; display: flex; flex-direction: column; width: 300px; min-height: 0; border-left: 1px solid var(--line); background: var(--surface); }
+/* With both panels open in a small window, the terminal keeps at least 280px. */
+:where(:root:not(.mobile) body:has(> #sidebar:not([hidden])):has(> #files:not([hidden]))) > :is(#sidebar, #files) {
+  max-width: min(40vw, max(160px, (100vw - 280px) / 2));
+}
+#files .tools + .tools { flex-wrap: wrap; padding-top: 0; }
 #files.drop { box-shadow: inset 0 0 0 2px var(--accent); }
 #files-path { flex: 1; min-width: 0; }
 #files-note { margin: 0; padding: 0 8px 6px; color: var(--muted); overflow-wrap: anywhere; }
@@ -228,7 +250,7 @@ dialog footer { display: flex; flex-direction: row-reverse; gap: 6px; margin-top
 #files-list { transition: opacity 120ms; }
 /* Quick folders never flicker, slow ones dim. */
 #files[aria-busy] #files-list { opacity: 0.5; transition-delay: 200ms; }
-.file:hover { background: var(--field); }
+.file:hover { background: var(--bar); }
 .file .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .file .size { color: var(--muted); font-variant-numeric: tabular-nums; }
 .file.dir .name { color: var(--accent); }
@@ -241,9 +263,6 @@ dialog footer { display: flex; flex-direction: row-reverse; gap: 6px; margin-top
 .transfer .state { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
 .transfer.error .state { color: var(--danger); }
 
-@media (max-width: 760px) {
-  #key-path { display: none; }
-}
 #forwards-list div { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
 #forwards-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #forwards-list:not(:empty) { margin-bottom: 10px; border-bottom: 1px solid var(--line); }
@@ -263,8 +282,10 @@ dialog fieldset { margin: 0; padding: 0; border: 0; }
 .mobile .sizer { display: none; }
 .mobile button { min-width: 40px; min-height: 40px; }
 .mobile input:not([type="checkbox"]), .mobile select { height: 40px; font-size: 16px; }
-.mobile #tabs { flex: 1; }
-.mobile .group { padding-right: 0; border-right: 0; }
+.mobile #tabs { flex: 1; padding: 0; background: none; }
+.mobile #status { grid-row: 3; }
+.mobile #toggle-sidebar { gap: 0; font-size: 0; }
+.mobile .group { margin-left: auto; }
 .mobile .group button { gap: 0; font-size: 0; }
 .mobile .profile .more { opacity: 1; }
 .mobile #language, .mobile #show-commands { min-height: 0; }

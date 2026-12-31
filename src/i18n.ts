@@ -2,6 +2,7 @@
 const zh: Record<string, string> = {
   // index.html
   "Files": "文件",
+  "Find": "查找",
   "Forwards": "转发",
   "Connect": "连接",
   "New": "新建",

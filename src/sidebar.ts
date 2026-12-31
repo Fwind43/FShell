@@ -80,7 +80,7 @@ function render(): void {
       const text = `${p.name} ${p.group} ${address(p)}`.toLowerCase();
       return words.every((word) => text.includes(word));
     })
-    .sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+    .sort((a, b) => Number(!a.group) - Number(!b.group) || a.group.localeCompare(b.group) || a.name.localeCompare(b.name, undefined, { numeric: true }));
   if (!profiles.length) return note(t("No saved sessions yet."), button(t("New session"), () => edit()));
   if (!shown.length) {
     const clear = button(t("Clear search"), () => {
@@ -99,7 +99,11 @@ function render(): void {
 function folder(name: string, rows: HTMLElement[]): HTMLElement {
   const box = document.createElement("details");
   const summary = document.createElement("summary");
-  summary.textContent = name;
+  const label = document.createElement("span");
+  label.textContent = name;
+  // Drawn by the style sheet, so the folder is still named after the group alone.
+  summary.dataset.count = String(rows.length);
+  summary.append(icon("chevron"), icon("folder"), label);
   box.open = filter.value !== "" || !folded.has(name);
   summary.onclick = () => (box.open ? folded.add(name) : folded.delete(name));
   box.append(summary, ...rows);
@@ -110,9 +114,11 @@ function row(profile: Profile): HTMLElement {
   const el = document.createElement("div");
   el.className = "profile";
   const open = button(profile.name, () => connect(profile));
+  // A double click is one request, not two sessions.
+  open.onclick = (e) => {
+    if (e.detail < 2) connect(profile);
+  };
   open.title = address(profile);
-  // Drawn by the style sheet, so the button is still named after the session alone.
-  open.dataset.address = address(profile);
   open.prepend(icon(profile.serial ? "serial" : "server"));
   el.dataset.id = profile.id;
   const actions = (x: number, y: number) =>
@@ -224,13 +230,18 @@ form.onsubmit = async (e) => {
   if ((e.submitter as HTMLButtonElement | null)?.value === "connect") connect(profile);
 };
 
+const showPressed = () => $("toggle-sidebar").setAttribute("aria-pressed", String(!$("sidebar").hidden));
+
 export function toggleSidebar(): void {
   const bar = $("sidebar");
   bar.hidden = !bar.hidden;
+  if (!mobile) showPressed();
   localStorage.setItem("sidebar", bar.hidden ? "hidden" : "shown");
 }
 
 $("sidebar").hidden = localStorage.getItem("sidebar") === "hidden";
+// On phones the panel also closes by itself, so its button is not a toggle there.
+if (!mobile) showPressed();
 $("toggle-sidebar").onclick = toggleSidebar;
 $("new-profile").onclick = () => edit();
 field("protocol").onchange = showProtocol;

@@ -9,17 +9,8 @@ import { mobile } from "./platform";
 import { type SessionEvent, type Target, TerminalSession } from "./session";
 
 const FONT = '"Cascadia Mono", "SF Mono", "DejaVu Sans Mono", Consolas, monospace';
-const dark = matchMedia("(prefers-color-scheme: dark)");
-
-function theme(): ITheme {
-  return dark.matches
-    ? { background: "#0f1518", foreground: "#dbe4e2", cursor: "#5ed6a0", selectionBackground: "#2f5a4c" }
-    : {
-        background: "#fafbf9", foreground: "#1b2528", cursor: "#0b6b4b", selectionBackground: "#b5dccb",
-        yellow: "#8a6100", brightYellow: "#7a5600", green: "#1b7a3d", brightGreen: "#176b35",
-        cyan: "#0b7285", brightCyan: "#0a6374", white: "#5c6b68", brightWhite: "#3d4a47",
-      };
-}
+/** Dark in both colour schemes: most programs pick their colours for a dark terminal. Matches --term. */
+const THEME: ITheme = { background: "#0f1518", foreground: "#dbe4e2", cursor: "#5ed6a0", selectionBackground: "#2f5a4c" };
 
 export type Direction = "row" | "column";
 
@@ -52,7 +43,7 @@ class Pane {
     this.clearNotice();
     this.ended = false;
     this.connected = false;
-    const session = new TerminalSession(theme(), FONT);
+    const session = new TerminalSession(THEME, FONT);
     this.session = session;
     this.element.prepend(session.element);
     activate(this.tab);
@@ -306,9 +297,6 @@ export class Tab {
     for (const { session } of this.panes) session?.hide();
   }
 
-  retheme(): void {
-    for (const { session } of this.panes) if (session) session.term.options.theme = theme();
-  }
 
   sync(): void {
     const { title } = this;
@@ -402,8 +390,12 @@ export function activate(tab: Tab): void {
   for (const each of tabs) each.sync();
 }
 
+// Opening a side panel narrows the tab strip, which could push the active tab out of view.
+new ResizeObserver(() => {
+  $("tabs").querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}).observe($("tabs"));
+
 export function cycle(step: number): void {
   if (active) activate(tabs[(tabs.indexOf(active) + step + tabs.length) % tabs.length]);
 }
 
-dark.onchange = () => tabs.forEach((tab) => tab.retheme());

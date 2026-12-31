@@ -47,6 +47,11 @@ keyToggle.onclick = () => {
   (keyPath.hidden ? address : keyPath).focus();
 };
 
+function focusAddress(): void {
+  if ($("sidebar").hidden) toggleSidebar();
+  address.focus();
+}
+
 function copySelection(): void {
   const term = activeTab()?.current.session?.term;
   if (term?.hasSelection()) void navigator.clipboard.writeText(term.getSelection());
@@ -63,12 +68,22 @@ interface Command {
 }
 
 const hasTab = () => activeTab() !== undefined;
+
+const paneTools: Record<string, () => void> = {
+  "split-right": () => activeTab()?.split("row"),
+  "split-down": () => activeTab()?.split("column"),
+  "open-find": openFind,
+};
+for (const [id, run] of Object.entries(paneTools)) $(id).onclick = run;
+document.addEventListener("sessions", () => {
+  for (const id in paneTools) $<HTMLButtonElement>(id).disabled = !hasTab();
+});
 const enabled = (id: string) => () => !$<HTMLButtonElement>(id).disabled;
 
 const allCommands: Command[] = [
   { name: "New local terminal", code: "KeyT", desktop: true, run: openLocal },
   { name: "New session", run: newSession },
-  { name: "Connect to an SSH address", desktop: true, run: () => address.focus() },
+  { name: "Connect to an SSH address", desktop: true, run: focusAddress },
   { name: "Find in terminal", code: "KeyF", when: hasTab, run: openFind },
   { name: "Copy selection", code: "KeyC", when: hasTab, run: copySelection },
   { name: "Split right", code: "KeyD", desktop: true, when: hasTab, run: () => activeTab()?.split("row") },
@@ -157,7 +172,10 @@ window.addEventListener("keydown", (e) => {
 
 void refresh();
 if (mobile) {
-  for (const id of ["new-local", "connect", "shortcuts"]) $(id).hidden = true;
+  for (const id of ["new-local", "connect", "shortcuts", "pane-tools"]) $(id).hidden = true;
+  // One bar has to do on a phone.
+  $("toggle-sidebar").after($("tabs"));
+  $("filter").after($("new-profile"));
   $("empty").hidden = false;
   $("sidebar").hidden = false;
 } else openLocal();

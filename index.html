@@ -10,24 +10,29 @@
   </head>
   <body>
     <header>
-      <button id="toggle-sidebar" title="Saved sessions (Ctrl+Shift+B)" aria-label="Toggle saved sessions" data-icon="menu"></button>
-      <nav id="tabs" role="tablist" aria-label="Sessions"></nav>
-      <button id="new-local" title="New local terminal (Ctrl+Shift+T)" aria-label="New local terminal" data-icon="plus"></button>
+      <button id="toggle-sidebar" title="Saved sessions (Ctrl+Shift+B)" aria-label="Toggle saved sessions" data-icon="menu">Sessions</button>
+      <button id="new-local" title="New local terminal (Ctrl+Shift+T)" aria-label="New local terminal" data-icon="terminal">Local terminal</button>
+      <button id="new-profile" data-icon="plus">New session</button>
+      <div class="group" id="pane-tools">
+        <button id="split-right" title="Split right (Ctrl+Shift+D)" disabled data-icon="split-right">Split right</button>
+        <button id="split-down" title="Split down (Ctrl+Shift+E)" disabled data-icon="split-down">Split down</button>
+        <button id="open-find" title="Find in terminal (Ctrl+Shift+F)" disabled data-icon="search">Find</button>
+      </div>
       <div class="group">
         <button id="toggle-files" title="Remote files (Ctrl+Shift+O)" aria-pressed="false" data-icon="folder">Files</button>
         <button id="toggle-forwards" title="Port forwards" disabled data-icon="forward">Forwards</button>
       </div>
+    </header>
+    <nav id="tabs" role="tablist" aria-label="Sessions"></nav>
+    <aside id="sidebar" aria-label="Saved sessions">
       <form id="connect">
         <input id="address" placeholder="user@host:port" aria-label="SSH address" autocomplete="off" spellcheck="false" required />
         <button id="toggle-key" type="button" title="Use a private key file" aria-label="Use a private key file" aria-expanded="false" aria-controls="key-path" data-icon="key"></button>
         <input id="key-path" placeholder="Private key path" aria-label="Private key path" autocomplete="off" spellcheck="false" hidden />
         <button>Connect</button>
       </form>
-    </header>
-    <aside id="sidebar" aria-label="Saved sessions">
       <div class="tools">
         <input id="filter" type="search" placeholder="Find a session" aria-label="Find a session" autocomplete="off" spellcheck="false" />
-        <button id="new-profile">New</button>
       </div>
       <div id="profiles"></div>
     </aside>

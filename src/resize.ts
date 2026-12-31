@@ -57,5 +57,5 @@ function resizable(id: string, label: string, normal: number, side: 1 | -1): voi
   panel.append(bar);
 }
 
-resizable("sidebar", "Sessions width", 210, 1);
+resizable("sidebar", "Sessions width", 240, 1);
 resizable("files", "Files width", 300, -1);
