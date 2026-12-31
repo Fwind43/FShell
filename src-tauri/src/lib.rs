@@ -1,3 +1,4 @@
+mod cwd;
 mod forward;
 mod hostkeys;
 mod local;
@@ -281,6 +282,13 @@ async fn list_files(app: State<'_, App>, id: u32, path: String) -> Result<sftp::
     sftp::list(&files(&app, id).await?, &path).await.map_err(text)
 }
 
+/// The folder the shell is in, or nothing while another program runs in it.
+#[tauri::command]
+async fn shell_dir(app: State<'_, App>, id: u32) -> Result<Option<String>, String> {
+    let session = app.get(id).ok_or("The session is closed.")?;
+    cwd::find(&session).await.map_err(text)
+}
+
 #[tauri::command]
 async fn add_forward(
     app: State<'_, App>,
@@ -431,6 +439,7 @@ pub fn run() {
             import_sessions,
             delete_profile,
             list_files,
+            shell_dir,
             read_text,
             write_text,
             make_dir,

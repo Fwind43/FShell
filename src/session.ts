@@ -5,6 +5,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { mouseClipboard } from "./clipboard";
 import { withCtrl } from "./ctrl";
+import { FolderWatch } from "./cwd";
 import { changed } from "./dom";
 import { mobile } from "./platform";
 
@@ -65,13 +66,17 @@ export class TerminalSession {
   private webgl?: WebglAddon;
   private queue: Uint8Array[] = [];
   private sending = false;
+  private folder?: FolderWatch;
 
   constructor(theme: ITheme, fontFamily: string) {
     this.element.className = "terminal";
     this.term = new Terminal({ theme, fontFamily, fontSize: 14, scrollback: 10_000 });
     this.term.loadAddon(this.fit);
     this.term.loadAddon(this.search);
-    this.term.onData((text) => this.send(encoder.encode(withCtrl(text))));
+    this.term.onData((text) => {
+      if (text.includes("\r")) this.folder?.entered();
+      this.send(encoder.encode(withCtrl(text)));
+    });
     this.term.onBinary((text) => this.send(Uint8Array.from(text, (c) => c.charCodeAt(0))));
     this.term.onResize(({ cols, rows }) => {
       void invoke("resize", { id: this.id, cols, rows });
@@ -84,11 +89,13 @@ export class TerminalSession {
     this.term.open(this.element);
     if (!mobile) mouseClipboard(this.term, this.element);
     this.show();
+    if (target.kind === "ssh") this.folder = new FolderWatch(this.id, this.term);
     const data = new Channel<ArrayBuffer>();
     data.onmessage = (chunk) => {
       const bytes = new Uint8Array(chunk);
       // Acknowledge only after parsing, so the backend can hold back floods.
       this.term.write(bytes, () => void invoke("ack", { id: this.id, bytes: bytes.length }));
+      this.folder?.output();
     };
     const events = new Channel<SessionEvent>();
     events.onmessage = onEvent;
@@ -131,6 +138,7 @@ export class TerminalSession {
 
   dispose(): void {
     void invoke("close", { id: this.id });
+    this.folder?.dispose();
     this.observer.disconnect();
     this.dropWebgl();
     this.term.dispose();

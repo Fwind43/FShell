@@ -13,6 +13,7 @@ const zh: Record<string, string> = {
   "Upload": "上传",
   "Upload folder": "上传文件夹",
   "New folder": "新建文件夹",
+  "Follow terminal folder": "跟随终端目录",
   "Port forwards": "端口转发",
   "Type": "类型",
   "Local (-L)": "本地 (-L)",

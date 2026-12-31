@@ -21,8 +21,14 @@ const panel = $("files");
 const list = $("files-list");
 const pathBox = $<HTMLInputElement>("files-path");
 const toggle = $<HTMLButtonElement>("toggle-files");
+const following = $<HTMLInputElement>("files-follow");
 const order = new Intl.Collator(undefined, { numeric: true });
 const places = new Map<number, string>();
+/** Where the shell of each session was last seen. */
+const shells = new Map<number, string>();
+/** Failed attempts to find the shell. A few are allowed, because it may still be starting. */
+const misses = new Map<number, number>();
+const ENOUGH = 3;
 // On a phone the panel covers the terminal, so it only opens on request.
 let wanted = !mobile && localStorage.getItem("files") !== "hidden";
 /** The SSH session on show, and the folder listed for it once known. */
@@ -37,7 +43,8 @@ function say(text: string, error = false): void {
 
 const join = (name: string, folder = path) => (folder.endsWith("/") ? folder : `${folder}/`) + name;
 
-async function open(target: string): Promise<void> {
+/** A quiet open leaves the current folder on show if the new one cannot be listed. */
+async function open(target: string, quiet = false): Promise<void> {
   if (id === undefined) return;
   const from = id;
   const mine = ++turn;
@@ -54,7 +61,8 @@ async function open(target: string): Promise<void> {
     list.replaceChildren(...found.entries.map(row));
   } catch (error) {
     if (mine !== turn) return;
-    say(errorText(error), true);
+    if (quiet && !path) return open("");
+    if (!quiet) say(errorText(error), true);
   }
   panel.removeAttribute("aria-busy");
   pathBox.value = path;
@@ -173,7 +181,41 @@ function show(): void {
   toggle.setAttribute("aria-pressed", String(visible));
   panel.hidden = !visible;
   // A hidden panel costs the server nothing.
-  if (visible && !path) void open(places.get(id!) ?? "");
+  if (!visible) return;
+  if (!path) void open(places.get(id!) ?? "", places.has(id!));
+  void locate(id!);
+}
+
+/** Goes where the shell went. A folder chosen by hand stays until the shell moves again. */
+function moved(session: number, folder: string): void {
+  if (shells.get(session) === folder) return;
+  shells.set(session, folder);
+  if (!following.checked) return;
+  if (session !== id || panel.hidden) {
+    places.set(session, folder);
+    if (session === id) path = "";
+  } else if (folder !== path) void open(folder, true);
+}
+
+/** The shell named its folder itself, so there is no need to ask the server. */
+export function reported(session: number, folder: string): void {
+  misses.set(session, ENOUGH);
+  moved(session, folder);
+}
+
+/** Asks the server where the shell is. False while another program has the terminal. */
+export async function locate(session: number): Promise<boolean> {
+  if (session !== id || panel.hidden || !following.checked) return true;
+  const missed = misses.get(session) ?? 0;
+  if (missed >= ENOUGH) return true;
+  try {
+    const folder = await invoke<string | null>("shell_dir", { id: session });
+    if (folder === null) return false;
+    if (misses.get(session) !== ENOUGH) moved(session, folder);
+  } catch {
+    misses.set(session, Math.max(missed + 1, misses.get(session) ?? 0));
+  }
+  return true;
 }
 
 /** Points the panel at a connected SSH session, or at nothing. */
@@ -197,6 +239,17 @@ export function toggleFiles(): void {
 }
 
 toggle.onclick = toggleFiles;
+following.checked = localStorage.getItem("files-follow") !== "off";
+following.onchange = async () => {
+  localStorage.setItem("files-follow", following.checked ? "on" : "off");
+  const session = id;
+  if (!following.checked || session === undefined) return;
+  const last = shells.get(session);
+  shells.delete(session);
+  misses.delete(session);
+  await locate(session);
+  if (last && !shells.has(session)) moved(session, last);
+};
 $("files-refresh").onclick = () => void open(path);
 document.addEventListener("language", () => {
   if (path) void open(path);
