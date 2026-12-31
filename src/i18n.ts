@@ -176,6 +176,7 @@ const errors: Record<string, string> = {
     "{} 的主机密钥已改变（现在是 {}）。连接可能正被人截获。如果这个改变在意料之中，请删除旧密钥后重新连接。",
   "Host key was not accepted.": "主机密钥未被接受。",
   "Authentication cancelled.": "已取消身份验证。",
+  "Password": "密码",
   "Key passphrase": "私钥口令",
   "Remember password": "记住密码",
   "Remember passphrase": "记住口令",
