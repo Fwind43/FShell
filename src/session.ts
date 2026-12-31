@@ -3,7 +3,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
-import { mouseClipboard } from "./clipboard";
+import { handleClipboard } from "./clipboard";
 import { terminalLook } from "./look";
 import { withCtrl } from "./ctrl";
 import { FolderWatch } from "./cwd";
@@ -57,7 +57,15 @@ export type SessionEvent =
 let nextId = crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
 const encoder = new TextEncoder();
 
+const pasted = /^\x1b\[200~([^]*)\x1b\[201~$/;
+const cursorKey = /^\x1b[[O]([A-DFH])$/;
+const mouseReport = /^\x1b\[(?:<|M)/;
+
 export class TerminalSession {
+  /** Called with what the user typed or pasted, but not with replies of the terminal itself. */
+  onTyped?: (text: string) => void;
+  /** Whether everything that gets text pasted here supports bracketed paste. */
+  bracketed = () => this.term.modes.bracketedPasteMode;
   readonly id = nextId++;
   readonly element = document.createElement("div");
   readonly term: Terminal;
@@ -74,9 +82,16 @@ export class TerminalSession {
     this.term = new Terminal({ ...terminalLook(), scrollback: 10_000 });
     this.term.loadAddon(this.fit);
     this.term.loadAddon(this.search);
-    this.term.onData((text) => {
-      if (text.includes("\r")) this.folder?.entered();
-      this.send(encoder.encode(withCtrl(text)));
+    // The public API does not tell typing from replies such as cursor position reports.
+    let typed = false;
+    const { coreService } = (this.term as unknown as { _core: { coreService: { onUserInput(run: () => void): void } } })._core;
+    coreService.onUserInput(() => (typed = true));
+    this.term.onData((data) => {
+      const byUser = typed;
+      typed = false;
+      const text = withCtrl(data);
+      this.input(text);
+      if (byUser && !mouseReport.test(text)) this.onTyped?.(text);
     });
     this.term.onBinary((text) => this.send(Uint8Array.from(text, (c) => c.charCodeAt(0))));
     this.term.onResize(({ cols, rows }) => {
@@ -88,7 +103,7 @@ export class TerminalSession {
   /** The element must already be in the document and visible. */
   async start(target: Target, onEvent: (event: SessionEvent) => void): Promise<void> {
     this.term.open(this.element);
-    if (!mobile) mouseClipboard(this.term, this.element);
+    if (!mobile) handleClipboard(this.term, this.element, () => this.bracketed());
     this.show();
     if (target.kind === "ssh") this.folder = new FolderWatch(this.id, this.term);
     const data = new Channel<ArrayBuffer>();
@@ -158,6 +173,22 @@ export class TerminalSession {
   private dropWebgl(): void {
     this.webgl?.dispose();
     this.webgl = undefined;
+  }
+
+  /** Takes what was typed in another terminal, in the form the program running in this one asked for. */
+  receive(text: string): void {
+    const { applicationCursorKeysMode, bracketedPasteMode } = this.term.modes;
+    const paste = pasted.exec(text);
+    const key = cursorKey.exec(text);
+    if (paste && !bracketedPasteMode) text = paste[1];
+    else if (key) text = `\x1b${applicationCursorKeysMode ? "O" : "["}${key[1]}`;
+    this.input(text);
+    this.term.scrollToBottom();
+  }
+
+  private input(text: string): void {
+    if (text.includes("\r")) this.folder?.entered();
+    this.send(encoder.encode(text));
   }
 
   private send(bytes: Uint8Array): void {

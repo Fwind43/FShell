@@ -175,6 +175,26 @@ header {
 .column > .divider { cursor: row-resize; }
 .divider:hover { background: var(--accent); }
 
+#panes.multi { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 5px; background: var(--bar); }
+.multi .pane { grid-template-rows: auto minmax(0, 1fr) auto; }
+.multi .pane.current { box-shadow: none; }
+.cast {
+  display: flex;
+  order: -1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 8px;
+  border-top: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bar));
+  font-size: 12px;
+}
+.cast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.current > .cast { font-weight: 600; }
+.excluded > .cast { border-top-color: var(--line); background: var(--bar); color: var(--muted); }
+.excluded > .terminal { opacity: 0.6; }
+.excluded.current > .terminal { opacity: 1; }
+
 #sidebar, #files { position: relative; max-width: 40vw; }
 .sizer { position: absolute; inset: 0 -3px 0 auto; z-index: 2; box-sizing: border-box; width: 6px; padding: 0 2px; background-clip: content-box; cursor: col-resize; touch-action: none; }
 #files .sizer { inset: 0 auto 0 -3px; }

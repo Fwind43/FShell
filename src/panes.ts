@@ -12,6 +12,8 @@ export type Direction = "row" | "column";
 
 const tabs: Tab[] = [];
 let active: Tab | undefined;
+/** While on, all tabs are tiled and typing in one terminal goes to every included one. */
+let multi = false;
 
 export const activeTab = () => active;
 export const openTabs = (): readonly Tab[] => tabs;
@@ -30,10 +32,37 @@ class Pane {
   waiting = false;
   connected = false;
   private notice?: HTMLElement;
+  private readonly bar = document.createElement("label");
+  private readonly included = document.createElement("input");
+  private readonly caption = document.createElement("span");
 
   constructor(readonly tab: Tab, readonly target: Target, readonly title: string) {
     this.element.className = "pane";
-    this.element.addEventListener("focusin", () => tab.select(this));
+    this.element.addEventListener("focusin", () => {
+      tab.select(this);
+      if (multi && active !== tab) activate(tab, false);
+    });
+    this.included.type = "checkbox";
+    this.included.checked = true;
+    this.included.onchange = () => {
+      this.sync();
+      this.focus();
+    };
+    this.bar.className = "cast";
+    this.bar.append(this.included, this.caption);
+    this.element.append(this.bar);
+  }
+
+  get receives(): boolean {
+    return multi && this.included.checked && this.state === "connected";
+  }
+
+  sync(): void {
+    this.bar.hidden = !multi;
+    this.bar.title = t("Receives what you type in the other terminals");
+    this.caption.textContent = this.tab.title;
+    this.element.classList.toggle("excluded", multi && !this.included.checked);
+    this.element.classList.toggle("current", this === this.tab.current && (!multi || active === this.tab));
   }
 
   /** The pane must already be in the document. */
@@ -44,6 +73,9 @@ class Pane {
     this.connected = false;
     const session = new TerminalSession();
     this.session = session;
+    const others = () => (this.receives ? openPanes().filter((pane) => pane !== this && pane.receives) : []);
+    session.onTyped = (text) => others().forEach((pane) => pane.session?.receive(text));
+    session.bracketed = () => [this, ...others()].every((pane) => pane.session?.term.modes.bracketedPasteMode);
     this.element.prepend(session.element);
     activate(this.tab);
     session
@@ -263,12 +295,14 @@ export class Tab {
     for (const pane of this.panes) pane.session?.dispose();
     this.head.remove();
     this.view.remove();
+    tile();
     changed();
     if (active !== this) return;
     active = undefined;
     const next = tabs[Math.min(index, tabs.length - 1)];
     if (next) activate(next);
     else {
+      setMulti(false);
       $("empty").hidden = false;
       if (mobile) $("sidebar").hidden = false;
       follow(undefined);
@@ -291,7 +325,7 @@ export class Tab {
     const [x, y] = center(this.current);
     let best: Pane | undefined;
     let least = Infinity;
-    for (const pane of this.panes) {
+    for (const pane of multi ? openPanes() : this.panes) {
       const [px, py] = center(pane);
       const along = (px - x) * dx + (py - y) * dy;
       const across = Math.abs((px - x) * dy) + Math.abs((py - y) * dx);
@@ -303,10 +337,14 @@ export class Tab {
     best?.focus();
   }
 
-  show(): void {
+  reveal(): void {
     this.view.hidden = false;
     for (const { session } of this.panes) if (session?.term.element) session.show();
-    this.current.focus();
+  }
+
+  show(focus: boolean): void {
+    this.reveal();
+    if (focus) this.current.focus();
     this.head.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
@@ -326,7 +364,7 @@ export class Tab {
     this.head.classList.toggle("active", active === this);
     this.head.classList.toggle("ended", this.panes.every((pane) => pane.ended));
     this.head.classList.toggle("attention", active !== this && this.panes.some((pane) => pane.waiting));
-    for (const pane of this.panes) pane.element.classList.toggle("current", pane === this.current);
+    for (const pane of this.panes) pane.sync();
     changed();
     const { target, connected, session } = this.current;
     if (active !== this) return;
@@ -371,6 +409,7 @@ export class Tab {
         other.head[before ? "before" : "after"](this.head);
         tabs.splice(tabs.indexOf(this), 1);
         tabs.splice(tabs.indexOf(other) + (before ? 0 : 1), 0, this);
+        tile();
         return;
       }
     }, { signal });
@@ -399,12 +438,37 @@ function divider(direction: Direction): HTMLElement {
   return el;
 }
 
-export function activate(tab: Tab): void {
+/** Lays the tabs out in a grid as square as possible, with the last one filling the leftover cells. */
+function tile(): void {
+  if (!multi) return;
+  const columns = Math.ceil(Math.sqrt(tabs.length));
+  $("panes").style.setProperty("--columns", String(columns));
+  tabs.forEach(({ view }, index) => {
+    view.style.order = String(index);
+    const left = index === tabs.length - 1 ? columns - 1 - (index % columns) : 0;
+    view.style.gridColumn = `span ${left + 1}`;
+  });
+}
+
+export const typingInAll = () => multi;
+
+export function setMulti(on: boolean): void {
+  if (multi === on) return;
+  multi = on;
+  $("panes").classList.toggle("multi", on);
+  if (!on) for (const tab of tabs) if (tab !== active) tab.hide();
+  if (active) activate(active);
+  else changed();
+}
+
+export function activate(tab: Tab, focus = true): void {
   $("empty").hidden = true;
   if (mobile) $("sidebar").hidden = true;
-  if (active !== tab) active?.hide();
+  if (active !== tab && !multi) active?.hide();
   active = tab;
-  tab.show();
+  tile();
+  if (multi) for (const each of tabs) if (each.view.hidden) each.reveal();
+  tab.show(focus);
   for (const each of tabs) each.sync();
 }
 

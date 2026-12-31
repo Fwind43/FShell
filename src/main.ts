@@ -13,7 +13,7 @@ import { drawIcons } from "./icons";
 import "./keys";
 import { mobile } from "./platform";
 import { showPalette } from "./palette";
-import { activate, activeTab, cycle, openTabs, Tab } from "./panes";
+import { activate, activeTab, cycle, openTabs, setMulti, Tab, typingInAll } from "./panes";
 import { newSession, refresh, savedSessions, toggleSidebar } from "./sidebar";
 import "./status";
 
@@ -68,14 +68,17 @@ interface Command {
 
 const hasTab = () => activeTab() !== undefined;
 
+const toggleMulti = () => setMulti(!typingInAll());
 const paneTools: Record<string, () => void> = {
   "split-right": () => activeTab()?.split("row"),
   "split-down": () => activeTab()?.split("column"),
+  "type-in-all": toggleMulti,
   "open-find": openFind,
 };
 for (const [id, run] of Object.entries(paneTools)) $(id).onclick = run;
 document.addEventListener("sessions", () => {
   for (const id in paneTools) $<HTMLButtonElement>(id).disabled = !hasTab();
+  $("type-in-all").setAttribute("aria-pressed", String(typingInAll()));
 });
 const enabled = (id: string) => () => !$<HTMLButtonElement>(id).disabled;
 
@@ -97,6 +100,7 @@ const allCommands: Command[] = [
       tab?.closePane(tab.current);
     },
   },
+  { name: "Type in all terminals at once", desktop: true, when: hasTab, run: toggleMulti },
   { name: "Show or hide sessions", code: "KeyB", run: toggleSidebar },
   { name: "Appearance", run: openLook },
   { name: "Show or hide files", code: "KeyO", when: enabled("toggle-files"), run: toggleFiles },

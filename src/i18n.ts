@@ -2,6 +2,9 @@
 const zh: Record<string, string> = {
   // index.html
   "Files": "文件",
+  "Type in all": "同时输入",
+  "Type in all terminals at once": "在所有终端中同时输入",
+  "Receives what you type in the other terminals": "接收你在其他终端中输入的内容",
   "Appearance": "外观",
   "Font and colors of the terminal": "终端的字体和配色",
   "Color scheme": "配色",
