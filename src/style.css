@@ -65,6 +65,12 @@ header {
 :root:not(.mobile) header button:hover:not(:disabled) { background: var(--bar); }
 :root:not(.mobile) header button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 :root:not(.mobile) .group { margin-left: 6px; padding-left: 6px; border-left: 1px solid var(--line); }
+#macros[aria-pressed="true"] { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+#macros[aria-pressed="true"] .icon { color: var(--danger); }
+/* The names no longer fit, so only the icons stay. Each button has a tooltip. */
+@media (max-width: 960px) {
+  :root:not(.mobile) header button { gap: 0; min-width: 38px; height: 36px; font-size: 0; }
+}
 
 #connect { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); }
 #toggle-key[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
@@ -251,8 +257,10 @@ dialog label.check, .notice label.check { display: flex; align-items: center; ga
 dialog label.check input, .notice label.check input { height: auto; margin: 0; }
 dialog form > p { margin: 0 0 10px; overflow-wrap: anywhere; }
 dialog form > input { width: 100%; }
+dialog textarea { padding: 5px 7px; border: 1px solid var(--line); border-radius: 3px; background: transparent; color: inherit; font: 12px/1.5 Consolas, monospace; resize: vertical; }
 dialog form > ul { max-height: 30vh; margin: 0 0 10px; padding-left: 18px; overflow: auto; overflow-wrap: anywhere; }
 dialog .hint { margin: 8px 0; color: var(--muted); }
+dialog .hint.warning { color: var(--danger); }
 /* The main button stays first in the markup, where Enter finds it, and sits at the right. */
 dialog footer { display: flex; flex-direction: row-reverse; gap: 6px; margin-top: 12px; }
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) 128px; column-gap: 8px; }

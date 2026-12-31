@@ -3,6 +3,7 @@ mod desktop;
 mod forward;
 mod hostkeys;
 mod local;
+mod macros;
 mod moba;
 mod profiles;
 mod rdp;
@@ -30,6 +31,7 @@ use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
 use tauri::{AppHandle, Manager, State};
 
 use hostkeys::HostKeys;
+use macros::{Macro, Macros};
 use profiles::{Profile, Profiles};
 use session::{Answer, Cmd, DataSink, Event, Session};
 use ssh::SshOptions;
@@ -38,6 +40,7 @@ struct App {
     sessions: Mutex<HashMap<u32, Arc<Session>>>,
     hosts: Arc<HostKeys>,
     profiles: Arc<Profiles>,
+    macros: Arc<Macros>,
     /// Dropping or using a sender cancels that transfer.
     transfers: Mutex<HashMap<u32, tokio::sync::oneshot::Sender<()>>>,
 }
@@ -353,6 +356,23 @@ async fn delete_profile(app: State<'_, App>, id: String) -> Result<(), String> {
     blocking(move || profiles.delete(&id)).await
 }
 
+#[tauri::command]
+fn list_macros(app: State<'_, App>) -> Vec<Macro> {
+    app.macros.list()
+}
+
+#[tauri::command]
+async fn save_macro(app: State<'_, App>, new: Macro) -> Result<(), String> {
+    let macros = app.macros.clone();
+    blocking(move || macros.save(new)).await
+}
+
+#[tauri::command]
+async fn delete_macro(app: State<'_, App>, id: String) -> Result<(), String> {
+    let macros = app.macros.clone();
+    blocking(move || macros.delete(&id)).await
+}
+
 fn text(e: impl Into<anyhow::Error>) -> String {
     format!("{:#}", e.into())
 }
@@ -494,6 +514,7 @@ pub fn run() {
                 sessions: Mutex::default(),
                 hosts: Arc::new(HostKeys::load(dir.join("known_hosts.json"))?),
                 profiles: Arc::new(Profiles::load(dir.join("sessions.json"))?),
+                macros: Arc::new(Macros::load(dir.join("macros.json"))?),
                 transfers: Mutex::default(),
             });
             // Built here because the configuration cannot allow reading the clipboard,
@@ -525,6 +546,9 @@ pub fn run() {
             save_profile,
             import_sessions,
             delete_profile,
+            list_macros,
+            save_macro,
+            delete_macro,
             list_files,
             shell_dir,
             read_text,

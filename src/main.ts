@@ -2,6 +2,7 @@ import "@xterm/xterm/css/xterm.css";
 import "./style.css";
 import "./resize";
 import { copySelection } from "./clipboard";
+import { macroChoices, recording, toggleRecording } from "./macros";
 import { importSessions } from "./moba";
 import { openLook } from "./appearance";
 import { $, button, changed } from "./dom";
@@ -101,6 +102,7 @@ const allCommands: Command[] = [
     },
   },
   { name: "Type in all terminals at once", desktop: true, when: hasTab, run: toggleMulti },
+  { name: "Record a macro, or stop recording", desktop: true, when: () => hasTab() || recording(), run: toggleRecording },
   { name: "Show or hide sessions", code: "KeyB", run: toggleSidebar },
   { name: "Appearance", run: openLook },
   { name: "Show or hide files", code: "KeyO", when: enabled("toggle-files"), run: toggleFiles },
@@ -130,6 +132,7 @@ function openPalette(): void {
   showPalette([
     ...openTabs().filter((tab) => tab !== activeTab()).map((tab) => ({ name: t("Go to {}", tab.title), detail: t("Open tab"), run: () => activate(tab) })),
     ...savedSessions(),
+    ...macroChoices(),
     ...commands.filter(({ when }) => !when || when()).map((command) => ({ name: t(command.name), detail: keys(command), run: command.run })),
     { name: otherLanguage(), detail: "", run: switchLanguage },
   ]);

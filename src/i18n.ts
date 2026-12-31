@@ -224,6 +224,21 @@ const zh: Record<string, string> = {
   "command": "登录后执行的命令",
   "serial": "没有写明串口",
   "other": "其他类型",
+  "Macros": "宏",
+  "Macro": "宏",
+  "Record and play back what you type": "录制并回放你输入的内容",
+  "Stop recording": "停止录制",
+  "Record a macro": "录制宏",
+  "Record a macro, or stop recording": "录制宏或停止录制",
+  "Edit a macro": "编辑宏",
+  "Play “{}”": "回放“{}”",
+  "Save macro": "保存宏",
+  "Stop": "停止",
+  "Play macro": "回放宏",
+  "What to type": "输入内容",
+  "Delete the macro {}?": "删除宏 {}？",
+  "Each line break is Enter. Codes such as \\x1b (Esc) and \\x03 (Ctrl+C) stand for other keys.": "每个换行代表一次回车。\\x1b（Esc）、\\x03（Ctrl+C）这类代码代表其他按键。",
+  "This is saved to a file as plain text, so remove any password you typed.": "内容会以明文保存到文件，请删掉其中输入过的密码。",
 };
 
 /** Messages from the Rust side. The first match wins, so the more specific ones come first. */

@@ -16,6 +16,10 @@ let active: Tab | undefined;
 let multi = false;
 
 export const activeTab = () => active;
+
+let typing: ((text: string) => void) | undefined;
+/** Calls `run` with everything typed or pasted in any terminal, until the next call. */
+export const watchTyping = (run: typeof typing) => (typing = run);
 export const openTabs = (): readonly Tab[] => tabs;
 export const openPanes = () => tabs.flatMap((tab) => tab.panes);
 onLook(() => {
@@ -65,6 +69,16 @@ class Pane {
     this.element.classList.toggle("current", this === this.tab.current && (!multi || active === this.tab));
   }
 
+  private others(): Pane[] {
+    return this.receives ? openPanes().filter((pane) => pane !== this && pane.receives) : [];
+  }
+
+  /** Types as if by hand, so the text also goes to the terminals that receive typing. */
+  type(text: string): void {
+    if (this.state !== "connected") return;
+    for (const pane of [this, ...this.others()]) pane.session?.receive(text);
+  }
+
   /** The pane must already be in the document. */
   connect(): void {
     this.session?.dispose();
@@ -73,9 +87,11 @@ class Pane {
     this.connected = false;
     const session = newSession(this.target);
     this.session = session;
-    const others = () => (this.receives ? openPanes().filter((pane) => pane !== this && pane.receives) : []);
-    session.onTyped = (text) => others().forEach((pane) => pane.session?.receive(text));
-    session.bracketed = () => [this, ...others()].every((pane) => pane.session?.term?.modes.bracketedPasteMode);
+    session.onTyped = (text) => {
+      typing?.(text);
+      this.others().forEach((pane) => pane.session?.receive(text));
+    };
+    session.bracketed = () => [this, ...this.others()].every((pane) => pane.session?.term?.modes.bracketedPasteMode);
     this.element.prepend(session.element);
     activate(this.tab);
     session
