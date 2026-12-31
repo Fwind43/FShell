@@ -321,13 +321,7 @@ export class Tab {
     active = undefined;
     const next = tabs[Math.min(index, tabs.length - 1)];
     if (next) activate(next);
-    else {
-      setMulti(false);
-      $("empty").hidden = false;
-      if (mobile) $("sidebar").hidden = false;
-      follow(undefined);
-      followForwards(undefined);
-    }
+    else home();
   }
 
   select(pane: Pane): void {
@@ -477,13 +471,31 @@ export function setMulti(on: boolean): void {
   multi = on;
   $("panes").classList.toggle("multi", on);
   if (!on) for (const tab of tabs) if (tab !== active) tab.hide();
-  if (active) activate(active);
+  const tab = active ?? (on ? tabs[0] : undefined);
+  if (tab) activate(tab);
   else changed();
 }
 
+function atHome(on: boolean): void {
+  $("empty").hidden = !on;
+  $("home").setAttribute("aria-pressed", String(on));
+  if (mobile) $("sidebar").hidden = !on;
+}
+
+/** Shows the start page. The open tabs keep running behind it. */
+export function home(): void {
+  setMulti(false);
+  active?.hide();
+  active = undefined;
+  atHome(true);
+  for (const tab of tabs) tab.sync();
+  changed();
+  follow(undefined);
+  followForwards(undefined);
+}
+
 export function activate(tab: Tab, focus = true): void {
-  $("empty").hidden = true;
-  if (mobile) $("sidebar").hidden = true;
+  atHome(false);
   if (active !== tab && !multi) active?.hide();
   active = tab;
   tile();
@@ -498,6 +510,9 @@ new ResizeObserver(() => {
 }).observe($("tabs"));
 
 export function cycle(step: number): void {
-  if (active) activate(tabs[(tabs.indexOf(active) + step + tabs.length) % tabs.length]);
+  if (!tabs.length) return;
+  // From the start page, going back leads to the last tab.
+  const from = active ? tabs.indexOf(active) : step > 0 ? -1 : 0;
+  activate(tabs[(from + step + tabs.length) % tabs.length]);
 }
 

@@ -1,7 +1,7 @@
 import { $ } from "./dom";
 import { t } from "./i18n";
 import { forwardCount } from "./forwards";
-import { activeTab, stateNames } from "./panes";
+import { activeTab, openTabs, stateNames } from "./panes";
 import type { Target } from "./session";
 
 function describe(target: Target): string {
@@ -18,7 +18,7 @@ document.addEventListener("sessions", () => {
   const pane = activeTab()?.current;
   const size = pane?.session?.size;
   $("status").dataset.state = pane?.state ?? "";
-  $("status-target").textContent = pane ? describe(pane.target) : t("No open session");
+  $("status-target").textContent = pane ? describe(pane.target) : t(openTabs().length ? "Home" : "No open session");
   $("status-state").textContent = pane ? t(stateNames[pane.state]) : "";
   const forwards = forwardCount();
   $("status-forwards").textContent = forwards ? t(forwards > 1 ? "{} port forwards" : "{} port forward", forwards) : "";

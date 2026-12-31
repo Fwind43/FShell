@@ -77,8 +77,11 @@ header {
 #address { flex: 1 1 0; min-width: 0; }
 #key-path { flex: 1 0 100%; min-width: 0; order: 1; }
 
-#tabs { display: flex; grid-area: 2 / 3; gap: 2px; min-width: 0; padding: 5px 6px 0; overflow-x: auto; scrollbar-width: none; background: var(--bar); }
-#tabs:empty { padding: 0; }
+#tab-bar { display: flex; grid-area: 2 / 3; min-width: 0; padding: 5px 6px 0; background: var(--bar); }
+#tab-bar > button { flex: none; align-self: center; width: 28px; height: 26px; margin-bottom: 3px; padding: 0; border-color: transparent; background: none; }
+#tab-bar > button:hover { background: var(--panel); }
+#home[aria-pressed="true"] { background: var(--panel); color: var(--accent); }
+#tabs { display: flex; flex: 0 1 auto; gap: 2px; min-width: 0; margin: 0 4px; overflow-x: auto; scrollbar-width: none; }
 
 .tab { position: relative; display: flex; flex: 0 0 auto; }
 .tab .kind { position: absolute; top: calc(50% - 8px); left: 8px; width: 16px; height: 16px; color: var(--muted); pointer-events: none; }

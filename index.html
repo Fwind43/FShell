@@ -26,7 +26,11 @@
         <button id="open-look" title="Font and colors of the terminal" data-icon="look">Appearance</button>
       </div>
     </header>
-    <nav id="tabs" role="tablist" aria-label="Sessions"></nav>
+    <div id="tab-bar">
+      <button id="home" title="Home" aria-label="Home" aria-pressed="false" data-icon="home"></button>
+      <nav id="tabs" role="tablist" aria-label="Sessions"></nav>
+      <button id="new-tab" title="New local terminal" aria-label="New local terminal" data-icon="plus"></button>
+    </div>
     <div id="side-tabs" role="group" aria-label="Side panel" hidden>
       <button id="side-sessions" aria-controls="sidebar">Sessions</button>
       <button id="side-tools" aria-controls="tools-panel">Tools</button>
@@ -60,7 +64,7 @@
     </aside>
     <main id="panes">
       <div id="empty" hidden>
-        <h1>No open sessions</h1>
+        <h1>Start a session</h1>
         <div id="empty-actions"></div>
         <dl id="shortcuts" aria-label="Keyboard shortcuts"></dl>
       </div>

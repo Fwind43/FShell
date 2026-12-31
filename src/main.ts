@@ -14,7 +14,7 @@ import { drawIcons } from "./icons";
 import "./keys";
 import { mobile } from "./platform";
 import { showPalette } from "./palette";
-import { activate, activeTab, cycle, openTabs, setMulti, Tab, typingInAll } from "./panes";
+import { activate, activeTab, cycle, home, openTabs, setMulti, Tab, typingInAll } from "./panes";
 import { newSession, refresh, savedSessions, toggleSidebar } from "./sidebar";
 import "./status";
 import "./tools";
@@ -29,6 +29,8 @@ drawIcons();
 
 const openLocal = () => void new Tab({ kind: "local" }, "Local");
 $("new-local").onclick = openLocal;
+$("new-tab").onclick = openLocal;
+$("home").onclick = home;
 
 const address = $<HTMLInputElement>("address");
 address.oninput = () => address.setCustomValidity("");
@@ -91,6 +93,7 @@ const allCommands: Command[] = [
   { name: "Connect to an SSH address", desktop: true, run: focusAddress },
   { name: "Find in terminal", code: "KeyF", when: hasTab, run: openFind },
   { name: "Copy selection", code: "KeyC", when: hasTab, run: () => copySelection(activeTab()?.current.session?.term) },
+  { name: "Home", desktop: true, when: hasTab, run: home },
   { name: "Split right", code: "KeyD", desktop: true, when: hasTab, run: () => activeTab()?.split("row") },
   { name: "Split down", code: "KeyE", desktop: true, when: hasTab, run: () => activeTab()?.split("column") },
   {
@@ -189,7 +192,7 @@ if (mobile) {
   for (const id of ["new-local", "connect", "shortcuts", "pane-tools", "open-look"]) $(id).hidden = true;
   // One bar has to do on a phone.
   $("toggle-sidebar").after($("tabs"));
+  $("tab-bar").hidden = true;
   $("filter").after($("new-profile"));
-  $("empty").hidden = false;
-  $("sidebar").hidden = false;
+  home();
 } else openLocal();
