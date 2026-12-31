@@ -1,16 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { ITheme } from "@xterm/xterm";
 import { $, button, changed, menu } from "./dom";
 import { errorText, t } from "./i18n";
 import { follow } from "./files";
 import { followForwards, forwardsChanged } from "./forwards";
 import { icon } from "./icons";
+import { onLook } from "./look";
 import { mobile } from "./platform";
 import { type SessionEvent, type Target, TerminalSession } from "./session";
-
-const FONT = '"Cascadia Mono", "SF Mono", "DejaVu Sans Mono", Consolas, monospace';
-/** Dark in both colour schemes: most programs pick their colours for a dark terminal. Matches --term. */
-const THEME: ITheme = { background: "#0f1518", foreground: "#dbe4e2", cursor: "#5ed6a0", selectionBackground: "#2f5a4c" };
 
 export type Direction = "row" | "column";
 
@@ -20,6 +16,9 @@ let active: Tab | undefined;
 export const activeTab = () => active;
 export const openTabs = (): readonly Tab[] => tabs;
 export const openPanes = () => tabs.flatMap((tab) => tab.panes);
+onLook(() => {
+  for (const { session } of openPanes()) session?.restyle();
+});
 export const stateNames = { connecting: "Connecting", waiting: "Waiting for your answer", connected: "Connected", ended: "Disconnected" };
 
 document.addEventListener("language", () => tabs.forEach((tab) => tab.sync()));
@@ -43,7 +42,7 @@ class Pane {
     this.clearNotice();
     this.ended = false;
     this.connected = false;
-    const session = new TerminalSession(THEME, FONT);
+    const session = new TerminalSession();
     this.session = session;
     this.element.prepend(session.element);
     activate(this.tab);

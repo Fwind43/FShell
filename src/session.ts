@@ -2,8 +2,9 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { Terminal, type ITheme } from "@xterm/xterm";
+import { Terminal } from "@xterm/xterm";
 import { mouseClipboard } from "./clipboard";
+import { terminalLook } from "./look";
 import { withCtrl } from "./ctrl";
 import { FolderWatch } from "./cwd";
 import { changed } from "./dom";
@@ -68,9 +69,9 @@ export class TerminalSession {
   private sending = false;
   private folder?: FolderWatch;
 
-  constructor(theme: ITheme, fontFamily: string) {
+  constructor() {
     this.element.className = "terminal";
-    this.term = new Terminal({ theme, fontFamily, fontSize: 14, scrollback: 10_000 });
+    this.term = new Terminal({ ...terminalLook(), scrollback: 10_000 });
     this.term.loadAddon(this.fit);
     this.term.loadAddon(this.search);
     this.term.onData((text) => {
@@ -143,6 +144,11 @@ export class TerminalSession {
     this.dropWebgl();
     this.term.dispose();
     this.element.remove();
+  }
+
+  restyle(): void {
+    Object.assign(this.term.options, terminalLook());
+    this.refit();
   }
 
   private refit(): void {

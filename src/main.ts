@@ -3,7 +3,9 @@ import "./style.css";
 import "./resize";
 import { copySelection } from "./clipboard";
 import { importSessions } from "./moba";
+import { openLook } from "./appearance";
 import { $, button, changed } from "./dom";
+import { zoom } from "./look";
 import { toggleFiles } from "./files";
 import { openFind } from "./find";
 import { currentLanguage, onLanguage, setLanguage, t } from "./i18n";
@@ -96,6 +98,7 @@ const allCommands: Command[] = [
     },
   },
   { name: "Show or hide sessions", code: "KeyB", run: toggleSidebar },
+  { name: "Appearance", run: openLook },
   { name: "Show or hide files", code: "KeyO", when: enabled("toggle-files"), run: toggleFiles },
   { name: "Port forwards", when: enabled("toggle-forwards"), run: () => $("toggle-forwards").click() },
 ];
@@ -146,7 +149,8 @@ if (!mobile) {
 starts.push(["Import from MobaXterm", importSessions]);
 onLanguage(() => $("empty-actions").replaceChildren(...starts.map(([name, run]) => button(t(name), run))));
 const shortcuts = commands.filter(({ code }) => code).map((command) => [command.name, keys(command)]);
-shortcuts.push(["All commands", `${chord}P`], ["Next tab", "Ctrl+Tab"], ["Move between panes", `${chord}Arrow`]);
+shortcuts.push(["All commands", `${chord}P`], ["Next tab", "Ctrl+Tab"], ["Move between panes", `${chord}Arrow`],
+  ["Larger or smaller text", mac ? "Cmd+= / Cmd+-" : "Ctrl+= / Ctrl+-"], ["Usual text size", mac ? "Cmd+0" : "Ctrl+0"]);
 for (const [name, combo] of shortcuts) {
   const row = document.createElement("div");
   const term = document.createElement("dt");
@@ -160,7 +164,8 @@ for (const [name, combo] of shortcuts) {
 window.addEventListener("keydown", (e) => {
   const held = e.ctrlKey || (mac && e.metaKey);
   if (!held || e.altKey || document.querySelector("dialog[open]")) return;
-  const run = e.key === "Tab" ? () => cycle(e.shiftKey ? -1 : 1) : e.shiftKey ? withShift[e.code] : undefined;
+  const step = { "=": 1, "+": 1, "-": -1, "0": 0 }[e.key];
+  const run = e.key === "Tab" ? () => cycle(e.shiftKey ? -1 : 1) : step !== undefined ? () => zoom(step) : e.shiftKey ? withShift[e.code] : undefined;
   // Text fields keep their own word selection keys.
   const typing = e.target instanceof HTMLInputElement && e.code.startsWith("Arrow");
   if (!run || typing) return;
@@ -171,7 +176,7 @@ window.addEventListener("keydown", (e) => {
 
 void refresh();
 if (mobile) {
-  for (const id of ["new-local", "connect", "shortcuts", "pane-tools"]) $(id).hidden = true;
+  for (const id of ["new-local", "connect", "shortcuts", "pane-tools", "open-look"]) $(id).hidden = true;
   // One bar has to do on a phone.
   $("toggle-sidebar").after($("tabs"));
   $("filter").after($("new-profile"));

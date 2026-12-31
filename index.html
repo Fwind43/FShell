@@ -21,6 +21,7 @@
       <div class="group">
         <button id="toggle-files" title="Remote files (Ctrl+Shift+O)" aria-pressed="false" data-icon="folder">Files</button>
         <button id="toggle-forwards" title="Port forwards" disabled data-icon="forward">Forwards</button>
+        <button id="open-look" title="Font and colors of the terminal" data-icon="look">Appearance</button>
       </div>
     </header>
     <nav id="tabs" role="tablist" aria-label="Sessions"></nav>
@@ -103,6 +104,21 @@
           <button class="primary">Add</button>
           <button id="forwards-save" type="button" title="Open these forwards every time this session connects" hidden>Save with session</button>
           <button id="forwards-close" type="button">Close</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="look" aria-labelledby="look-title">
+      <form method="dialog" autocomplete="off">
+        <h2 id="look-title">Appearance</h2>
+        <label>Color scheme <select id="look-scheme"></select></label>
+        <label>Font <select id="look-font"></select></label>
+        <label>Text size <input id="look-size" type="number" step="1" required /></label>
+        <pre id="look-preview" aria-hidden="true">user@server:~$ ls -l
+drwxr-xr-x 2 user 4096 logs
+0O 1lI {} [] =&gt; 中文</pre>
+        <footer>
+          <button class="primary" id="look-close" type="button">Close</button>
+          <button id="look-reset" type="button">Reset</button>
         </footer>
       </form>
     </dialog>

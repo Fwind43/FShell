@@ -35,8 +35,10 @@ A fast, free and open source SSH client and terminal, built with Tauri, Rust and
 | `Ctrl+Shift+P` | Command palette |
 | `Ctrl+Shift+B` | Show or hide the sidebar |
 | `Ctrl+Shift+O` | Show or hide the files panel |
+| `Ctrl+=`, `Ctrl+-` | Larger or smaller terminal text, also `Ctrl` with the mouse wheel |
+| `Ctrl+0` | Usual text size |
 
-On a Mac, `Cmd+Shift` works in place of `Ctrl+Shift`. Switching tabs stays on `Ctrl+Tab`.
+On a Mac, `Cmd+Shift` works in place of `Ctrl+Shift`, and `Cmd` in place of `Ctrl` for the text size. Switching tabs stays on `Ctrl+Tab`.
 
 ## X11 on Windows
 

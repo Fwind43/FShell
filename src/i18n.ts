@@ -2,6 +2,14 @@
 const zh: Record<string, string> = {
   // index.html
   "Files": "文件",
+  "Appearance": "外观",
+  "Font and colors of the terminal": "终端的字体和配色",
+  "Color scheme": "配色",
+  "Font": "字体",
+  "Text size": "字号",
+  "Default": "默认",
+  "Black": "黑色",
+  "Reset": "恢复默认",
   "Find": "查找",
   "Forwards": "转发",
   "Connect": "连接",
@@ -94,6 +102,8 @@ const zh: Record<string, string> = {
   "All commands": "所有命令",
   "Next tab": "下一个标签页",
   "Move between panes": "在窗格间移动",
+  "Larger or smaller text": "放大或缩小文字",
+  "Usual text size": "恢复默认字号",
   "Go to {}": "转到 {}",
   "Open tab": "已打开的标签页",
   "No matches.": "没有匹配项。",
