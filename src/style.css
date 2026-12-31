@@ -133,6 +133,9 @@ header {
   white-space: nowrap;
 }
 #status-target { overflow: hidden; color: var(--text); text-overflow: ellipsis; }
+#monitor { display: flex; gap: 14px; min-width: 0; overflow: hidden; font-variant-numeric: tabular-nums; }
+#monitor[hidden] { display: none; }
+#monitor .high { color: var(--danger); }
 #status-size { margin-left: auto; font-variant-numeric: tabular-nums; }
 #status[data-state="ended"] #status-state { color: var(--danger); }
 #language, #show-commands { height: auto; min-height: 0; padding: 0 4px; line-height: inherit; border-color: transparent; background: transparent; color: var(--muted); font-size: 12px; }

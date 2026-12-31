@@ -12,6 +12,7 @@ import { openFind } from "./find";
 import { currentLanguage, onLanguage, setLanguage, t } from "./i18n";
 import { drawIcons } from "./icons";
 import { menuBar, MenuItem } from "./menubar";
+import { toggleMonitor } from "./monitor";
 import "./keys";
 import { mobile } from "./platform";
 import { showPalette } from "./palette";
@@ -112,6 +113,7 @@ const allCommands: Command[] = [
   { name: "Appearance", run: openLook },
   { name: "Show or hide files", code: "KeyO", when: enabled("toggle-files"), run: toggleFiles },
   { name: "Move files to the other side", desktop: true, run: moveFiles },
+  { name: "Show or hide the server monitor", run: toggleMonitor },
   { name: "Port forwards", when: enabled("toggle-forwards"), run: () => $("toggle-forwards").click() },
 ];
 const commands = allCommands.filter(({ desktop }) => !(mobile && desktop));
@@ -159,7 +161,7 @@ if (!mobile) menuBar([
   ]],
   ["Sessions", () => [menuItems("New session", "Connect to an SSH address", "Import from MobaXterm"), savedSessions()]],
   ["View", () => [
-    menuItems("Home", "Show or hide sessions", "Show or hide files", "Move files to the other side"),
+    menuItems("Home", "Show or hide sessions", "Show or hide files", "Move files to the other side", "Show or hide the server monitor"),
     [
       { name: t("Next tab"), detail: "Ctrl+Tab", disabled: !openTabs().length, run: () => cycle(1) },
       { name: t("Larger text"), detail: `${zoomKey}=`, run: () => zoom(1) },

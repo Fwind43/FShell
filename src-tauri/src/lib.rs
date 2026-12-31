@@ -1,10 +1,12 @@
 mod cwd;
 mod desktop;
+mod exec;
 mod forward;
 mod hostkeys;
 mod local;
 mod macros;
 mod moba;
+mod monitor;
 mod profiles;
 mod rdp;
 mod vnc;
@@ -394,6 +396,13 @@ async fn shell_dir(app: State<'_, App>, id: u32) -> Result<Option<String>, Strin
     cwd::find(&session).await.map_err(text)
 }
 
+/// How busy the server is, or nothing if it cannot tell.
+#[tauri::command]
+async fn server_load(app: State<'_, App>, id: u32) -> Result<Option<monitor::Load>, String> {
+    let session = app.get(id).ok_or("The session is closed.")?;
+    monitor::read(&session).await.map_err(text)
+}
+
 #[tauri::command]
 async fn add_forward(
     app: State<'_, App>,
@@ -551,6 +560,7 @@ pub fn run() {
             delete_macro,
             list_files,
             shell_dir,
+            server_load,
             read_text,
             write_text,
             make_dir,
