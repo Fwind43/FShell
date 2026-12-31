@@ -33,6 +33,13 @@ const zh: Record<string, string> = {
   "Password": "密码",
   "Forget the saved password and passphrase": "删除已保存的密码和口令",
   "Private key path": "私钥路径",
+  "Add jump host (SSH gateway)": "添加跳板机（SSH 网关）",
+  "Connect through another SSH server, also called an SSH gateway": "经由另一台 SSH 服务器连接，也叫 SSH 网关",
+  "Jump host": "跳板机主机",
+  "Jump user": "跳板机用户名",
+  "Jump key path": "跳板机私钥路径",
+  "Same as the session": "与会话相同",
+  "Remove jump host": "移除此跳板机",
   "Forward X11 to this computer": "把 X11 转发到这台电脑",
   "The password goes to your system credential store, not to a file.": "密码保存在系统的凭据库里，不会写进文件。",
   "Serial port": "串口",
@@ -193,7 +200,6 @@ const zh: Record<string, string> = {
     "密码不会导入。首次连接时输入，可以选择记住。",
   "Not imported, FShell cannot open these:": "未导入，FShell 打不开这些：",
   "Imported without these settings:": "已导入，但缺少这些设置：",
-  "gateway": "跳板机",
   "proxy": "代理",
   "command": "登录后执行的命令",
   "serial": "没有写明串口",
@@ -215,9 +221,12 @@ const errors: Record<string, string> = {
   "Cannot read private key {}": "无法读取私钥 {}",
   "Authentication failed for {}.": "{} 身份验证失败。",
   "Connection to {} timed out.": "连接 {} 超时。",
+  "Cannot reach {} through {}": "无法通过 {1} 连接到 {0}",
   "Cannot reach {}": "无法连接到 {}",
   "SSH handshake failed": "SSH 握手失败",
   "The server refused it.": "服务器拒绝了请求。",
+  "Failed to open channel (ConnectFailed)": "服务器连不上这个地址。",
+  "Failed to open channel (AdministrativelyProhibited)": "服务器不允许转发到这个地址。",
   "The server refused to start a shell.": "服务器拒绝启动 shell。",
   "Connection lost.": "连接已断开。",
   "The session is not connected.": "会话未连接。",
@@ -268,10 +277,10 @@ let language: Language =
 
 function fill(text: string, values: (string | number)[]): string {
   let next = 0;
-  return text.replace(/\{\}/g, () => String(values[next++]));
+  return text.replace(/\{(\d*)\}/g, (_, at: string) => String(values[at ? Number(at) : next++]));
 }
 
-/** Translates `text` and puts `values` in place of each `{}`, in order. */
+/** Translates `text` and puts `values` in place of each `{}`, in order. `{1}` picks one by index. */
 export function t(text: string, ...values: (string | number)[]): string {
   return fill((language === "zh" && zh[text]) || text, values);
 }

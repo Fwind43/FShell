@@ -8,7 +8,8 @@ A fast, free and open source SSH client and terminal, built with Tauri, Rust and
 
 - **Terminals**: local shell, SSH and serial port, in tabs and split panes, drawn with WebGL
 - **Sessions**: saved and grouped in the sidebar
-- **Moving from MobaXterm**: import the SSH, SFTP and serial sessions of a `.mxtsessions` export with their folders. Passwords are not imported, and sessions that need a gateway or a proxy are listed for you to check
+- **Moving from MobaXterm**: import the SSH, SFTP and serial sessions of a `.mxtsessions` export with their folders. Passwords are not imported, SSH gateways become jump hosts, and sessions that used a proxy or a start command are listed for you to check
+- **Jump hosts**: reach a server through one or more other SSH servers, each with its own user, key and remembered password
 - **Mouse copy and paste**: selecting text copies it and the right button pastes. Several lines ask first when the shell would run each one at once. In programs that use the mouse, hold `Shift` and right click to paste
 - **SFTP**: browse, rename, delete, create folders, and transfer files or whole folders over the same SSH connection
 - **Remote file editing**: double-click a text file to edit it and save it back to the server. FShell asks first if the file changed there in the meantime. It opens UTF-8 text up to 2 MB

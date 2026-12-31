@@ -275,6 +275,8 @@ dialog.edit h2 { overflow-wrap: anywhere; }
 #forwards-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #forwards-list:not(:empty) { margin-bottom: 10px; border-bottom: 1px solid var(--line); }
 dialog fieldset { margin: 0; padding: 0; border: 0; }
+.jump { margin-bottom: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 5px; }
+#add-jump { margin-bottom: 8px; }
 #forwards-note { color: var(--danger); }
 #forwards-note:empty { display: none; }
 

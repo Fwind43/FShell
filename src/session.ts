@@ -8,6 +8,16 @@ import { withCtrl } from "./ctrl";
 import { changed } from "./dom";
 import { mobile } from "./platform";
 
+/** A server the connection passes through. An empty user means the one of the session. */
+export interface Jump {
+  host: string;
+  port: number;
+  user: string;
+  keyPath: string | null;
+  hasPassword: boolean;
+  hasPassphrase: boolean;
+}
+
 export interface SshOptions {
   host: string;
   port: number;
@@ -15,6 +25,7 @@ export interface SshOptions {
   password?: string;
   keyPath?: string;
   x11?: boolean;
+  jumps?: Jump[];
 }
 
 export interface SerialOptions {

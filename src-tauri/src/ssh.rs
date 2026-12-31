@@ -13,7 +13,7 @@ use russh::keys::{
     load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
 };
 use russh::{ChannelMsg, Disconnect, MethodKind, MethodSet};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
@@ -44,10 +44,70 @@ pub struct SshOptions {
     pub passphrase: Option<String>,
     #[serde(skip)]
     pub forwards: Vec<Forward>,
+    /// Passed through in this order on the way to `host`.
+    #[serde(default)]
+    pub jumps: Vec<Jump>,
+    /// The saved secrets of `jumps`, in the same order.
+    #[serde(skip)]
+    pub jump_secrets: Vec<Learned>,
+}
+
+impl SshOptions {
+    /// How to log in to the jump host at this position, or to the server itself after the last.
+    fn hop(&self, at: usize) -> SshOptions {
+        let Some(jump) = self.jumps.get(at) else {
+            return self.clone();
+        };
+        let secrets = self.jump_secrets.get(at).cloned().unwrap_or_default();
+        let user = if jump.user.is_empty() { &self.user } else { &jump.user };
+        SshOptions {
+            host: jump.host.clone(),
+            port: jump.port,
+            user: user.clone(),
+            password: secrets.password,
+            key_path: jump.key_path.clone(),
+            x11: false,
+            passphrase: secrets.passphrase,
+            forwards: Vec::new(),
+            jumps: Vec::new(),
+            jump_secrets: Vec::new(),
+        }
+    }
+}
+
+/// A server the connection passes through.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Jump {
+    pub host: String,
+    pub port: u16,
+    /// Empty for the same user as on the server.
+    #[serde(default)]
+    pub user: String,
+    #[serde(default)]
+    pub key_path: Option<String>,
+    #[serde(default)]
+    pub has_password: bool,
+    #[serde(default)]
+    pub has_passphrase: bool,
+}
+
+impl Jump {
+    pub fn place(&self) -> String {
+        format!("{}@{}:{}", self.user, self.host, self.port)
+    }
+}
+
+/// Whether both ways lead through the same servers with the same keys.
+pub fn same_route(a: &[Jump], b: &[Jump]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(a, b)| a.place() == b.place() && a.key_path == b.key_path)
 }
 
 /// Secrets the user typed and asked to keep. Handed out only after a login that worked.
-#[derive(Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Learned {
     pub password: Option<String>,
     pub passphrase: Option<String>,
@@ -61,6 +121,8 @@ pub struct Client {
     hosts: Arc<HostKeys>,
     host: String,
     port: u16,
+    /// Only carries the connection, so it may not open channels to this computer.
+    jump: bool,
     /// Why the host key was refused, since russh reports only a generic error.
     refused: Arc<Mutex<Option<String>>>,
 }
@@ -85,7 +147,9 @@ impl client::Handler for Client {
         reply: client::ChannelOpenHandle,
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
-        self.session.forwards.lock().incoming(channel, port, reply);
+        if !self.jump {
+            self.session.forwards.lock().incoming(channel, port, reply);
+        }
         Ok(())
     }
 
@@ -97,6 +161,9 @@ impl client::Handler for Client {
         reply: client::ChannelOpenHandle,
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
+        if self.jump {
+            return Ok(());
+        }
         if let Some(x11) = self.session.x11.lock().as_mut() {
             x11.incoming(channel, reply);
         }
@@ -395,18 +462,55 @@ async fn authenticate(
     bail!("Authentication failed for {user}@{}.", opts.host)
 }
 
+/// Logs in to every jump host in turn and then to the server. Both lists end with the server. The
+/// connections before it carry it, so they must be kept for as long as it is used.
 pub async fn connect(
     session: &Arc<Session>,
     hosts: Arc<HostKeys>,
     opts: &SshOptions,
-) -> Result<(Handle<Client>, Learned)> {
-    let target = (opts.host.as_str(), opts.port);
-    let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(target))
-        .await
-        .map_err(|_| anyhow!("Connection to {}:{} timed out.", opts.host, opts.port))?
-        .with_context(|| format!("Cannot reach {}:{}", opts.host, opts.port))?;
-    stream.set_nodelay(true)?;
+) -> Result<(Vec<Handle<Client>>, Vec<Learned>)> {
+    let mut handles: Vec<Handle<Client>> = Vec::new();
+    let mut learned = Vec::new();
+    for at in 0..=opts.jumps.len() {
+        let hop = opts.hop(at);
+        let jump = at < opts.jumps.len();
+        let target = format!("{}:{}", hop.host, hop.port);
+        let late = |_| anyhow!("Connection to {target} timed out.");
+        let (handle, new) = if let Some(via) = handles.last() {
+            let open =
+                via.channel_open_direct_tcpip(hop.host.clone(), hop.port.into(), "127.0.0.1", 0);
+            let channel = tokio::time::timeout(CONNECT_TIMEOUT, open)
+                .await
+                .map_err(late)?
+                .with_context(|| {
+                    format!("Cannot reach {target} through {}", opts.jumps[at - 1].host)
+                })?;
+            login(channel.into_stream(), session, hosts.clone(), &hop, jump).await?
+        } else {
+            let open = TcpStream::connect((hop.host.as_str(), hop.port));
+            let stream = tokio::time::timeout(CONNECT_TIMEOUT, open)
+                .await
+                .map_err(late)?
+                .with_context(|| format!("Cannot reach {target}"))?;
+            stream.set_nodelay(true)?;
+            login(stream, session, hosts.clone(), &hop, jump).await?
+        };
+        handles.push(handle);
+        learned.push(new);
+    }
+    Ok((handles, learned))
+}
 
+async fn login<S>(
+    stream: S,
+    session: &Arc<Session>,
+    hosts: Arc<HostKeys>,
+    opts: &SshOptions,
+    jump: bool,
+) -> Result<(Handle<Client>, Learned)>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
     let mut config = client::Config::default();
     config.keepalive_interval = Some(Duration::from_secs(30));
     config.nodelay = true;
@@ -416,6 +520,7 @@ pub async fn connect(
         hosts,
         host: opts.host.clone(),
         port: opts.port,
+        jump,
         refused: refused.clone(),
     };
     let mut handle = match client::connect_stream(Arc::new(config), stream, client).await {
@@ -462,13 +567,14 @@ pub async fn run(
     cols: u16,
     rows: u16,
     out: DataSink,
-    remember: impl FnOnce(Learned) + Send,
+    remember: impl FnOnce(Vec<Learned>) + Send,
 ) -> Result<Option<u32>> {
-    let (handle, learned) = tokio::select! {
+    let (mut route, learned) = tokio::select! {
         done = connect(&session, hosts, &opts) => done?,
         _ = session.closed() => return Ok(None),
     };
-    let handle = Arc::new(handle);
+    // What is left in `route` carries this connection until the end of this function.
+    let handle = Arc::new(route.pop().context("SSH handshake failed")?);
     let mut channel = handle.channel_open_session().await?;
     channel
         .request_pty(false, "xterm-256color", cols.into(), rows.into(), 0, 0, &[])
@@ -482,7 +588,7 @@ pub async fn run(
     channel.request_shell(true).await?;
     *session.ssh.lock() = Some(handle.clone());
     session.emit(Event::Connected);
-    if learned.password.is_some() || learned.passphrase.is_some() {
+    if learned.iter().any(|l| l.password.is_some() || l.passphrase.is_some()) {
         remember(learned);
     }
 

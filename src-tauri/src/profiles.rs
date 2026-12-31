@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::forward::Forward;
 use crate::serial::SerialOptions;
-use crate::ssh::{Learned, SshOptions};
+use crate::ssh::{same_route, Jump, Learned, SshOptions};
 use crate::store::JsonFile;
 
 #[cfg(not(target_os = "android"))]
@@ -42,6 +42,9 @@ pub struct Profile {
     /// Opened on every connection. Once saved, only `set_forwards` changes them.
     #[serde(default)]
     pub forwards: Vec<Forward>,
+    /// Passed through in this order on the way to `host`.
+    #[serde(default)]
+    pub jumps: Vec<Jump>,
 }
 
 pub struct Profiles(JsonFile<Vec<Profile>>);
@@ -71,6 +74,11 @@ fn key_entry(id: &str) -> String {
     format!("{id}:key")
 }
 
+/// Where the password of a jump host is stored. It belongs to that address only.
+fn jump_entry(id: &str, jump: &Jump) -> String {
+    format!("{id}:jump:{}", jump.place())
+}
+
 fn store(id: &str, secret: &str) -> Result<()> {
     entry(id)?
         .set_password(secret)
@@ -90,6 +98,21 @@ fn erase(id: &str) -> Result<()> {
         Ok(()) | Err(credentials::Error::NoEntry) => Ok(()),
         Err(e) => Err(e).context("Cannot remove the saved password"),
     }
+}
+
+/// Erases the secrets of `old` that `kept` no longer claims.
+fn forget_jumps(id: &str, old: &[Jump], kept: &[Jump]) -> Result<()> {
+    for jump in old {
+        let same = || kept.iter().filter(|k| k.place() == jump.place());
+        let entry = jump_entry(id, jump);
+        if jump.has_password && !same().any(|k| k.has_password) {
+            erase(&entry)?;
+        }
+        if jump.has_passphrase && !same().any(|k| k.has_passphrase) {
+            erase(&key_entry(&entry))?;
+        }
+    }
+    Ok(())
 }
 
 impl Profiles {
@@ -125,6 +148,21 @@ impl Profiles {
         if old_key.is_some() && !profile.has_passphrase {
             erase(&key_entry(&profile.id))?;
         }
+        let old_jumps = self.jumps(&profile.id);
+        let same_user = self
+            .0
+            .read(|all| all.iter().any(|p| p.id == profile.id && p.user == profile.user));
+        for jump in &mut profile.jumps {
+            let place = jump.place();
+            let old = old_jumps
+                .iter()
+                .filter(|old| same_user || !old.user.is_empty())
+                .find(|old| old.place() == place && password.as_deref() != Some(""));
+            jump.has_password = old.is_some_and(|old| old.has_password);
+            jump.has_passphrase =
+                old.is_some_and(|old| old.has_passphrase && old.key_path == jump.key_path);
+        }
+        forget_jumps(&profile.id, &old_jumps, &profile.jumps)?;
         // A new session keeps what it was sent with, so a duplicate has them too.
         if self.0.read(|all| all.iter().any(|p| p.id == profile.id)) {
             profile.forwards = self.forwards(&profile.id);
@@ -186,6 +224,7 @@ impl Profiles {
         {
             erase(&key_entry(id))?;
         }
+        forget_jumps(id, &self.jumps(id), &[])?;
         self.0.update(|all| all.retain(|p| p.id != id))
     }
 
@@ -197,6 +236,7 @@ impl Profiles {
                     && p.host == to.host
                     && p.port == to.port
                     && p.user == to.user
+                    && same_route(&p.jumps, &to.jumps)
             })
         })
     }
@@ -222,10 +262,53 @@ impl Profiles {
         }
     }
 
+    fn jumps(&self, id: &str) -> Vec<Jump> {
+        self.0.read(|all| {
+            let saved = all.iter().find(|p| p.id == id);
+            saved.map(|p| p.jumps.clone()).unwrap_or_default()
+        })
+    }
+
+    /// The secrets of the jump hosts, in their order. Released only for the saved way.
+    pub fn jump_secrets(&self, id: &str, to: &SshOptions) -> Result<Vec<Learned>> {
+        let saved = self.jumps(id);
+        let same_user = self
+            .0
+            .read(|all| all.iter().any(|p| p.id == id && p.user == to.user));
+        if !same_user || !same_route(&saved, &to.jumps) {
+            return Ok(Vec::new());
+        }
+        let secrets = saved.iter().map(|jump| {
+            let entry = jump_entry(id, jump);
+            let password = if jump.has_password { read(&entry)? } else { None };
+            let passphrase = if jump.has_passphrase { read(&key_entry(&entry))? } else { None };
+            Ok(Learned { password, passphrase })
+        });
+        secrets.collect()
+    }
+
     /// Stores what a login just proved right and returns the id of the session holding it.
     /// An address that is not saved yet becomes a session.
-    pub fn remember(&self, id: Option<&str>, to: &SshOptions, learned: Learned) -> Result<String> {
+    /// `route` holds the jump hosts in their order and then the server.
+    pub fn remember(
+        &self,
+        id: Option<&str>,
+        to: &SshOptions,
+        mut route: Vec<Learned>,
+    ) -> Result<String> {
         let mut profile = self.home_for(id, to)?;
+        let learned = route.pop().unwrap_or_default();
+        for (jump, learned) in profile.jumps.iter_mut().zip(&route) {
+            let entry = jump_entry(&profile.id, jump);
+            if let Some(password) = &learned.password {
+                store(&entry, password)?;
+                jump.has_password = true;
+            }
+            if let Some(passphrase) = &learned.passphrase {
+                store(&key_entry(&entry), passphrase)?;
+                jump.has_passphrase = true;
+            }
+        }
         if let Some(password) = &learned.password {
             store(&profile.id, password)?;
             profile.has_password = true;
@@ -240,6 +323,13 @@ impl Profiles {
                 Some(old) => {
                     old.has_password |= learned.password.is_some();
                     old.has_passphrase |= learned.passphrase.is_some();
+                    for jump in &mut old.jumps {
+                        let place = jump.place();
+                        for new in profile.jumps.iter().filter(|new| new.place() == place) {
+                            jump.has_password |= new.has_password;
+                            jump.has_passphrase |= new.has_passphrase;
+                        }
+                    }
                 }
                 None => all.push(profile),
             })?;
@@ -255,6 +345,7 @@ impl Profiles {
                     && p.port == to.port
                     && p.user == to.user
                     && p.key_path == key_path
+                    && same_route(&p.jumps, &to.jumps)
             });
             fitting.find(|p| id.is_none_or(|id| p.id == id)).cloned()
         });
@@ -278,6 +369,15 @@ impl Profiles {
             has_passphrase: false,
             serial: None,
             forwards: Vec::new(),
+            jumps: to
+                .jumps
+                .iter()
+                .map(|jump| Jump {
+                    has_password: false,
+                    has_passphrase: false,
+                    ..jump.clone()
+                })
+                .collect(),
         })
     }
 }
@@ -300,7 +400,45 @@ mod tests {
             has_passphrase: false,
             serial: None,
             forwards: Vec::new(),
+            jumps: Vec::new(),
         }
+    }
+
+    #[test]
+    fn another_way_to_the_same_address_is_another_session() {
+        let dir = std::env::temp_dir().join(format!("fshell-way-{}", std::process::id()));
+        let store = Profiles::load(dir.join("sessions.json")).unwrap();
+        let jump = Jump {
+            host: "gate".into(),
+            port: 22,
+            user: "me".into(),
+            key_path: None,
+            has_password: true,
+            has_passphrase: false,
+        };
+        let mut saved = profile("a", "one");
+        saved.jumps = vec![jump.clone()];
+        store.0.update(|all| all.push(saved.clone())).unwrap();
+        let mut to = SshOptions {
+            host: saved.host.clone(),
+            port: saved.port,
+            user: saved.user.clone(),
+            password: None,
+            key_path: saved.key_path.clone(),
+            x11: false,
+            passphrase: None,
+            forwards: Vec::new(),
+            jumps: vec![jump],
+            jump_secrets: Vec::new(),
+        };
+        assert_eq!(store.home_for(None, &to).unwrap().id, "a");
+        to.jumps[0].host = "other".into();
+        assert!(store.home_for(Some("a"), &to).is_err());
+        assert!(store.jump_secrets("a", &to).unwrap().is_empty());
+        let new = store.home_for(None, &to).unwrap();
+        assert_ne!(new.id, "a");
+        assert!(!new.jumps[0].has_password);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -361,6 +499,8 @@ mod tests {
             x11: false,
             passphrase: None,
             forwards: Vec::new(),
+            jumps: Vec::new(),
+            jump_secrets: Vec::new(),
         };
         // Remembering reuses the session that fits and never one that points elsewhere.
         assert_eq!(store.home_for(Some("a"), &to).unwrap().id, "a");

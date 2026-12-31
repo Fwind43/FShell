@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 
+use crate::ssh::Jump;
 use crate::profiles::Profile;
 use crate::serial::SerialOptions;
 
@@ -79,6 +80,7 @@ fn session(
         has_passphrase: false,
         serial: None,
         forwards: Vec::new(),
+        jumps: Vec::new(),
     };
     let unsupported = match field(0) {
         // An SFTP session is an SSH one here, where the files sit next to the terminal.
@@ -93,8 +95,10 @@ fn session(
             let (key, proxy) = if ssh { (14, 19) } else { (9, 10) };
             profile.x11 = ssh && field(5) == "-1";
             profile.key_path = Some(expand(field(key), home)).filter(|p| !p.is_empty());
+            if ssh {
+                profile.jumps = gateways([8, 9, 10, 15].map(field), home);
+            }
             for (used, about) in [
-                (ssh && !field(8).is_empty(), "gateway"),
                 (!matches!(field(proxy), "" | "0"), "proxy"),
                 (ssh && !field(7).is_empty(), "command"),
             ] {
@@ -161,6 +165,28 @@ fn expand(path: &str, home: &str) -> String {
         .replace("_DocumentsDir_", &format!("{home}\\Documents"))
 }
 
+/// Several gateways are kept as parallel lists of hosts, ports, users and keys.
+fn gateways(lists: [&str; 4], home: &str) -> Vec<Jump> {
+    let lists = lists.map(|list| list.replace("__PIPE__", "|"));
+    let [hosts, ports, users, keys] = lists.each_ref().map(|list| list.split('|'));
+    let rest = |list: std::str::Split<'_, char>| -> Vec<String> {
+        list.map(|item| item.trim().to_owned()).collect()
+    };
+    let (ports, users, keys) = (rest(ports), rest(users), rest(keys));
+    let at = |list: &[String], n: usize| list.get(n).cloned().unwrap_or_default();
+    let named = hosts.map(str::trim).enumerate().filter(|(_, host)| !host.is_empty());
+    named
+        .map(|(n, host)| Jump {
+            host: host.into(),
+            port: at(&ports, n).parse().unwrap_or(22),
+            user: Some(at(&users, n)).filter(|user| user != "<default>").unwrap_or_default(),
+            key_path: Some(expand(&at(&keys, n), home)).filter(|path| !path.is_empty()),
+            has_password: false,
+            has_passphrase: false,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,7 +227,7 @@ mod tests {
         ));
         assert_eq!(all.len(), 1);
         let about: Vec<_> = report.incomplete.iter().map(|r| r.about).collect();
-        assert_eq!(about, ["gateway", "proxy", "command"]);
+        assert_eq!(about, ["proxy", "command"]);
         assert_eq!(report.skipped, [Remark { name: "desk".into(), about: "RDP" }]);
     }
 
@@ -223,5 +249,19 @@ mod tests {
     #[test]
     fn other_text_holds_no_sessions() {
         assert_eq!(read("hello = #world#\n[Other]\nx=#1#0%h%22%u\n").0, []);
+    }
+
+    #[test]
+    fn gateways_become_jump_hosts() {
+        let (all, report) = read(concat!(
+            "[Bookmarks]\n",
+            "one=#109#0%h%22%u%%-1%-1%%gate%2222%me%0%0%0%%C:\\k\\gate.pem%-1%0%0%0%%1080%#f\n",
+            "two=#109#0%h%22%u%%-1%-1%%a__PIPE__b%22__PIPE__2200%x__PIPE__%0%0%0%%%-1%0%0%0%%1080%#f\n",
+        ));
+        assert!(report.incomplete.is_empty());
+        let way = |n: usize| all[n].jumps.iter().map(Jump::place).collect::<Vec<_>>();
+        assert_eq!(way(0), ["me@gate:2222"]);
+        assert_eq!(all[0].jumps[0].key_path.as_deref(), Some("C:\\k\\gate.pem"));
+        assert_eq!(way(1), ["x@a:22", "@b:2200"]);
     }
 }

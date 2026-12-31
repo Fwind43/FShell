@@ -5,7 +5,7 @@ import { icon } from "./icons";
 import { importSessions } from "./moba";
 import { openPanes, Tab } from "./panes";
 import { mobile } from "./platform";
-import type { SerialOptions } from "./session";
+import type { Jump, SerialOptions } from "./session";
 
 interface Profile {
   id: string;
@@ -20,6 +20,7 @@ interface Profile {
   hasPassphrase: boolean;
   serial: SerialOptions | null;
   forwards: unknown[];
+  jumps: Jump[];
 }
 
 const list = $("profiles");
@@ -37,7 +38,7 @@ const address = ({ serial, user, host, port }: Profile) =>
   serial ? `${serial.path} ${serial.baud}` : `${user && `${user}@`}${host}:${port}`;
 
 async function connect(profile: Profile): Promise<void> {
-  const { id, name, host, port, keyPath, x11, serial } = profile;
+  const { id, name, host, port, keyPath, x11, serial, jumps } = profile;
   if (serial) return void new Tab({ kind: "serial", options: serial }, name);
   // Imported sessions may lack the user. It is kept for the next time.
   const user = profile.user || (await ask(t("User name on {}", host), t("Connect"), ""))?.trim();
@@ -50,7 +51,7 @@ async function connect(profile: Profile): Promise<void> {
     }
     void refresh();
   }
-  new Tab({ kind: "ssh", options: { host, port, user, keyPath: keyPath ?? undefined, x11 }, profile: id }, name);
+  new Tab({ kind: "ssh", options: { host, port, user, keyPath: keyPath ?? undefined, x11, jumps }, profile: id }, name);
 }
 
 export const savedSessions = () =>
@@ -166,8 +167,62 @@ async function remove(profile: Profile): Promise<void> {
   }
 }
 
+/** One row per jump host, in the order the connection passes them. */
+function addJump(jump?: Jump): HTMLInputElement {
+  const row = document.createElement("div");
+  row.className = "jump";
+  const input = (label: string, key: string, value: string) => {
+    const box = document.createElement("label");
+    const el = document.createElement("input");
+    el.dataset.key = key;
+    el.value = value;
+    box.append(`${t(label)} `, el);
+    return box;
+  };
+  const pair = (...parts: HTMLElement[]) => {
+    const box = document.createElement("div");
+    box.className = "pair";
+    box.append(...parts);
+    return box;
+  };
+  const host = input("Jump host", "host", jump?.host ?? "");
+  const port = input("Port", "port", String(jump?.port ?? 22));
+  const user = input("Jump user", "user", jump?.user ?? "");
+  const key = input("Jump key path", "keyPath", jump?.keyPath ?? "");
+  const first = host.querySelector("input")!;
+  first.required = true;
+  first.pattern = "[^\\s@]+";
+  first.title = t("Host name or address, without the user");
+  Object.assign(port.querySelector("input")!, { type: "number", min: "1", max: "65535", required: true });
+  user.querySelector("input")!.placeholder = t("Same as the session");
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.textContent = t("Remove jump host");
+  remove.onclick = () => row.remove();
+  row.append(pair(host, port), user, key, remove);
+  $("jumps").append(row);
+  return first;
+}
+
+const readJumps = (): Jump[] =>
+  [...$("jumps").children].map((row) => {
+    const text = (key: string) => row.querySelector<HTMLInputElement>(`[data-key="${key}"]`)!.value.trim();
+    return {
+      host: text("host").replace(/^\[(.*)\]$/, "$1"),
+      port: Number(text("port")),
+      user: text("user"),
+      keyPath: text("keyPath") || null,
+      hasPassword: false,
+      hasPassphrase: false,
+    };
+  });
+
+$("add-jump").onclick = () => addJump().focus();
+
 function edit(profile?: Profile, copy = false): void {
   form.reset();
+  $("jumps").replaceChildren();
+  for (const jump of profile?.jumps ?? []) addJump(jump);
   editing = copy ? undefined : profile;
   source = profile;
   $("editor-error").textContent = "";
@@ -184,7 +239,8 @@ function edit(profile?: Profile, copy = false): void {
     field("x11").checked = profile.x11;
   }
   field("password").placeholder = t(editing?.hasPassword ? "Saved. Leave empty to keep it" : "Optional, asked when needed");
-  $("forget-password").hidden = !editing?.hasPassword && !editing?.hasPassphrase;
+  const holders = editing ? [editing, ...editing.jumps] : [];
+  $("forget-password").hidden = !holders.some((h) => h.hasPassword || h.hasPassphrase);
   const names = [...new Set(profiles.map((p) => p.group).filter(Boolean))];
   $("groups").replaceChildren(...names.map((name) => new Option(name)));
   dialog.showModal();
@@ -232,6 +288,7 @@ form.onsubmit = async (e) => {
     hasPassphrase: false,
     serial,
     forwards: source?.forwards ?? [],
+    jumps: serial ? [] : readJumps(),
   };
   const password = serial || field("forget").checked ? "" : field("password").value || null;
   try {

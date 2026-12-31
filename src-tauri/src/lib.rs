@@ -137,10 +137,12 @@ fn open_ssh(
                 Ok((
                     profiles.password(&profile, &to)?,
                     profiles.passphrase(&profile, &to)?,
+                    profiles.jump_secrets(&profile, &to)?,
                 ))
             };
             match blocking(read).await {
-                Ok((password, passphrase)) => {
+                Ok((password, passphrase, jump_secrets)) => {
+                    options.jump_secrets = jump_secrets;
                     options.password = password;
                     options.passphrase = passphrase;
                 }
