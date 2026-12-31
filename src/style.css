@@ -281,6 +281,14 @@ dialog.edit h2 { overflow-wrap: anywhere; }
 :where(:root:not(.mobile) body:has(> #sidebar:not([hidden])):has(> #files:not([hidden]))) > :is(#sidebar, #files) {
   max-width: min(40vw, max(160px, (100vw - 280px) / 2));
 }
+/* Files on the left share the column of the sessions, under a switch in line with the tabs. */
+#side-tabs { display: flex; grid-area: 2 / 1; gap: 2px; width: 0; min-width: 100%; padding: 5px 6px 0; border-right: 1px solid var(--line); background: var(--bar); }
+#side-tabs button { flex: 1; min-width: 0; overflow: hidden; border-color: transparent; border-radius: 4px 4px 0 0; background: none; color: var(--muted); text-overflow: ellipsis; }
+#side-tabs button[aria-pressed="true"] { background: var(--surface); color: var(--text); }
+.files-left #sidebar, .files-left #files { grid-area: 3 / 1; }
+.files-left #files { width: var(--sidebar-width) !important; border-right: 1px solid var(--line); border-left: 0; }
+.files-left #files-sizer { display: none; }
+.files-left #files #sidebar-sizer { inset: 0 -3px 0 auto; }
 #files .tools + .tools { flex-wrap: wrap; padding-top: 0; }
 #files label.check { display: flex; align-items: center; gap: 6px; }
 #files label.check input { flex: none; width: auto; height: auto; margin: 0; }

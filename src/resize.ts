@@ -9,6 +9,7 @@ function resizable(id: string, label: string, normal: number, side: 1 | -1): voi
   const panel = $(id);
   const key = `${id}-width`;
   const bar = document.createElement("div");
+  bar.id = `${id}-sizer`;
   bar.className = "sizer";
   bar.tabIndex = 0;
   onLanguage(() => {
@@ -25,6 +26,8 @@ function resizable(id: string, label: string, normal: number, side: 1 | -1): voi
   const set = (next: number) => {
     width = Math.round(Math.max(MIN, Math.min(MAX, next)));
     panel.style.width = `${width}px`;
+    // Files on the left take the width of the sessions.
+    document.documentElement.style.setProperty(`--${id}-width`, `${width}px`);
     bar.setAttribute("aria-valuenow", String(width));
   };
   const keep = () => localStorage.setItem(key, String(width));
@@ -36,7 +39,7 @@ function resizable(id: string, label: string, normal: number, side: 1 | -1): voi
     e.preventDefault();
     bar.setPointerCapture(e.pointerId);
     const from = e.clientX;
-    const start = panel.offsetWidth;
+    const start = bar.parentElement!.offsetWidth;
     bar.onpointermove = (move) => set(start + side * (move.clientX - from));
   };
   bar.onlostpointercapture = () => {
@@ -51,7 +54,7 @@ function resizable(id: string, label: string, normal: number, side: 1 | -1): voi
     const step = e.key === "ArrowRight" ? 16 : e.key === "ArrowLeft" ? -16 : 0;
     if (!step || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    set(panel.offsetWidth + side * step);
+    set(bar.parentElement!.offsetWidth + side * step);
     keep();
   };
   panel.append(bar);

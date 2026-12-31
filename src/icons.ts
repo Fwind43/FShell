@@ -19,6 +19,7 @@ const paths = {
   key: "M5 7.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM7.2 8.3L13.5 2M11 4.5l2 2",
   up: "M8 13V3M4 7l4-4 4 4",
   down: "M8 3v10M4 9l4 4 4-4",
+  side: "M2.5 3h11v10h-11zM6.5 3v10",
   chevron: "M6 4l4 4-4 4",
   "split-right": "M2 3h12v10H2zM8 3v10",
   "split-down": "M2 3h12v10H2zM2 8h12",

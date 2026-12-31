@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { $, ask, button, menu } from "./dom";
+import { toggleShared } from "./files";
 import { errorText, t } from "./i18n";
 import { icon } from "./icons";
 import { importSessions } from "./moba";
@@ -351,6 +352,7 @@ form.onsubmit = async (e) => {
 const showPressed = () => $("toggle-sidebar").setAttribute("aria-pressed", String(!$("sidebar").hidden));
 
 export function toggleSidebar(): void {
+  if (toggleShared()) return;
   const bar = $("sidebar");
   bar.hidden = !bar.hidden;
   if (!mobile) showPressed();

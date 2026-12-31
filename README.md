@@ -15,7 +15,7 @@ A fast, free and open source SSH client and terminal, built with Tauri, Rust and
 - **Type in all terminals**: one button shows every open terminal side by side and sends what you type or paste to all of them. Clear the box above a terminal to leave it out
 - **Macros**: record what you type, give it a name, edit it and play it back in any terminal. Macros are kept in a plain text file, so remove any password before saving
 - **Mouse copy and paste**: selecting text copies it and the right button pastes. Several lines ask first when the shell would run each one at once. In programs that use the mouse, hold `Shift` and right click to paste
-- **SFTP**: browse, rename, delete, create folders, and transfer files or whole folders over the same SSH connection. The panel follows the folder of the terminal on Linux servers, or wherever the shell reports it with OSC 7
+- **SFTP**: browse, rename, delete, create folders, and transfer files or whole folders over the same SSH connection. The panel follows the folder of the terminal on Linux servers, or wherever the shell reports it with OSC 7. The panel sits on the right, or on the left where it shares one column with the saved sessions
 - **Remote file editing**: double-click a text file to edit it and save it back to the server. FShell asks first if the file changed there in the meantime. It opens UTF-8 text up to 2 MB
 - **Port forwarding**: local (`-L`), remote (`-R`) and dynamic SOCKS5 (`-D`), which can be saved with a session and opened on every connection
 - **X11 forwarding**: on Windows, FShell starts an installed VcXsrv for you (see [X11 on Windows](#x11-on-windows))

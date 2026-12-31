@@ -7,7 +7,7 @@ import { importSessions } from "./moba";
 import { openLook } from "./appearance";
 import { $, button, changed } from "./dom";
 import { zoom } from "./look";
-import { toggleFiles } from "./files";
+import { moveFiles, toggleFiles } from "./files";
 import { openFind } from "./find";
 import { currentLanguage, onLanguage, setLanguage, t } from "./i18n";
 import { drawIcons } from "./icons";
@@ -106,6 +106,7 @@ const allCommands: Command[] = [
   { name: "Show or hide sessions", code: "KeyB", run: toggleSidebar },
   { name: "Appearance", run: openLook },
   { name: "Show or hide files", code: "KeyO", when: enabled("toggle-files"), run: toggleFiles },
+  { name: "Move files to the other side", desktop: true, run: moveFiles },
   { name: "Port forwards", when: enabled("toggle-forwards"), run: () => $("toggle-forwards").click() },
 ];
 const commands = allCommands.filter(({ desktop }) => !(mobile && desktop));

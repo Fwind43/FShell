@@ -31,6 +31,13 @@ const misses = new Map<number, number>();
 const ENOUGH = 3;
 // On a phone the panel covers the terminal, so it only opens on request.
 let wanted = !mobile && localStorage.getItem("files") !== "hidden";
+const sidebar = $("sidebar");
+/** On the left the files share one column with the saved sessions, and one of the two is on show. */
+let left = !mobile && localStorage.getItem("files-side") === "left";
+/** The saved sessions were chosen over the files. A new session brings its files up again. */
+let listing = false;
+const met = new Set<number>();
+const columnOpen = () => localStorage.getItem("sidebar") !== "hidden";
 /** The SSH session on show, and the folder listed for it once known. */
 let id: number | undefined;
 let path = "";
@@ -176,7 +183,18 @@ function row(entry: Entry): HTMLButtonElement {
 }
 
 function show(): void {
-  const visible = wanted && id !== undefined;
+  const visible = id !== undefined && (left ? columnOpen() && !listing : wanted);
+  if (left) sidebar.hidden = visible || !columnOpen();
+  if (!mobile) {
+    $("toggle-sidebar").setAttribute("aria-pressed", String(!sidebar.hidden));
+    $("side-tabs").hidden = !left || !columnOpen();
+    $("side-sessions").setAttribute("aria-pressed", String(!visible));
+    $("side-files").setAttribute("aria-pressed", String(visible));
+    $<HTMLButtonElement>("side-files").disabled = id === undefined;
+    const sizer = $("sidebar-sizer");
+    const host = left && visible ? panel : sidebar;
+    if (sizer.parentElement !== host) host.append(sizer);
+  }
   toggle.disabled = id === undefined;
   toggle.setAttribute("aria-pressed", String(visible));
   panel.hidden = !visible;
@@ -222,6 +240,10 @@ export async function locate(session: number): Promise<boolean> {
 export function follow(next: number | undefined): void {
   if (next === id) return;
   id = next;
+  if (next !== undefined && !met.has(next)) {
+    met.add(next);
+    listing = false;
+  }
   panel.removeAttribute("aria-busy");
   path = "";
   turn++;
@@ -231,14 +253,47 @@ export function follow(next: number | undefined): void {
   show();
 }
 
+/** Brings up one side of the shared column, or closes the column. */
+function showLeft(sessions: boolean, open = true): void {
+  if (open) listing = sessions;
+  localStorage.setItem("sidebar", open ? "shown" : "hidden");
+  show();
+}
+
+/** Handles the sessions button while the files are on the left. False if they are not. */
+export function toggleShared(): boolean {
+  if (left) showLeft(true, !!sidebar.hidden);
+  return left;
+}
+
+export function moveFiles(): void {
+  left = !left;
+  wanted = true;
+  localStorage.setItem("files-side", left ? "left" : "right");
+  localStorage.setItem("files", "shown");
+  document.documentElement.classList.toggle("files-left", left);
+  if (left) return showLeft(false);
+  sidebar.hidden = !columnOpen();
+  show();
+}
+
 export function toggleFiles(): void {
   if (id === undefined) return;
+  if (left) return showLeft(false, !!panel.hidden);
   wanted = !wanted;
   localStorage.setItem("files", wanted ? "shown" : "hidden");
   show();
 }
 
 toggle.onclick = toggleFiles;
+$("side-sessions").onclick = () => showLeft(true);
+$("side-files").onclick = () => showLeft(false);
+$("files-side").onclick = moveFiles;
+if (mobile) $("files-side").hidden = true;
+if (left) {
+  document.documentElement.classList.add("files-left");
+  show();
+}
 following.checked = localStorage.getItem("files-follow") !== "off";
 following.onchange = async () => {
   localStorage.setItem("files-follow", following.checked ? "on" : "off");

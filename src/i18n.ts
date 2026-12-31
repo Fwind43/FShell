@@ -75,6 +75,8 @@ const zh: Record<string, string> = {
   "Saved sessions": "已保存的会话",
   "Toggle saved sessions": "显示或隐藏已保存的会话",
   "Sessions": "会话",
+  "Side panel": "侧栏",
+  "Move files to the other side": "把文件面板移到另一侧",
   "New local terminal": "新建本地终端",
   "Remote files": "远程文件",
   "SSH address": "SSH 地址",

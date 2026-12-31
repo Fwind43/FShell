@@ -27,6 +27,10 @@
       </div>
     </header>
     <nav id="tabs" role="tablist" aria-label="Sessions"></nav>
+    <div id="side-tabs" role="group" aria-label="Side panel" hidden>
+      <button id="side-sessions" aria-controls="sidebar">Sessions</button>
+      <button id="side-files" aria-controls="files">Files</button>
+    </div>
     <aside id="sidebar" aria-label="Saved sessions">
       <form id="connect">
         <input id="address" placeholder="user@host:port" aria-label="SSH address" autocomplete="off" spellcheck="false" required />
@@ -69,6 +73,7 @@
         <button id="files-up" title="Parent folder" aria-label="Parent folder" data-icon="up"></button>
         <input id="files-path" aria-label="Remote path" autocomplete="off" spellcheck="false" />
         <button id="files-refresh" title="Refresh" aria-label="Refresh" data-icon="refresh"></button>
+        <button id="files-side" title="Move files to the other side" aria-label="Move files to the other side" data-icon="side"></button>
       </div>
       <div class="tools">
         <button id="files-upload">Upload</button>
