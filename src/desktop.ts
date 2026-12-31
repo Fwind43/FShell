@@ -18,10 +18,35 @@ for (let i = 1; i <= 10; i++) scanCodes[`F${i}`] = 0x3a + i;
 
 const lockKeys = ["ScrollLock", "NumLock", "CapsLock"];
 
+/** X11 key symbols by KeyboardEvent.key, for keys that are not a character. */
+const symbols: Record<string, number> = {
+  Backspace: 0xff08, Tab: 0xff09, Enter: 0xff0d, Pause: 0xff13, Escape: 0xff1b, Delete: 0xffff,
+  Home: 0xff50, ArrowLeft: 0xff51, ArrowUp: 0xff52, ArrowRight: 0xff53, ArrowDown: 0xff54,
+  PageUp: 0xff55, PageDown: 0xff56, End: 0xff57, PrintScreen: 0xff61, Insert: 0xff63, ContextMenu: 0xff67,
+  Shift: 0xffe1, Control: 0xffe3, Alt: 0xffe9, Meta: 0xffeb, AltGraph: 0xfe03,
+};
+
+function symbol({ key, location }: KeyboardEvent): number {
+  if ([...key].length === 1) {
+    const c = key.codePointAt(0)!;
+    return c < 0x100 ? c : 0x1000000 + c;
+  }
+  const f = /^F(\d+)$/.exec(key);
+  if (f) return 0xffbd + Number(f[1]);
+  if (key === "Enter" && location === KeyboardEvent.DOM_KEY_LOCATION_NUMPAD) return 0xff8d;
+  // The right one of a pair follows the left one.
+  const right = location === KeyboardEvent.DOM_KEY_LOCATION_RIGHT && key !== "AltGraph";
+  return symbols[key] ? symbols[key] + (right ? 1 : 0) : 0;
+}
+
 /** Shows the picture of a remote desktop and turns keys and the mouse into messages for the backend. */
 export class DesktopView {
   readonly canvas = document.createElement("canvas");
   private readonly context = this.canvas.getContext("2d", { alpha: false })!;
+  /** Send X11 key symbols, as VNC wants, instead of scan codes. */
+  keysyms = false;
+  /** The symbol each key went down with: Shift may be up before the letter is. */
+  private readonly held = new Map<string, number>();
   private locks?: number;
   private wheel = { x: 0, y: 0 };
 
@@ -35,6 +60,7 @@ export class DesktopView {
     canvas.onkeyup = (e) => this.key(e, false);
     canvas.onblur = () => {
       this.locks = undefined;
+      this.held.clear();
       this.message(6);
     };
     // Dragging goes on outside the picture.
@@ -108,6 +134,7 @@ export class DesktopView {
   private key(e: KeyboardEvent, down: boolean): void {
     if (e.defaultPrevented) return;
     e.preventDefault();
+    if (this.keysyms) return this.keysym(e, down);
     this.syncLocks(e);
     if (lockKeys.includes(e.code)) return;
     const code = scanCodes[e.code];
@@ -125,6 +152,20 @@ export class DesktopView {
     const x = place(e.clientX - left, width, this.canvas.width);
     const y = place(e.clientY - top, height, this.canvas.height);
     this.message(2, x & 0xff, x >> 8, y & 0xff, y >> 8);
+  }
+
+  private keysym(e: KeyboardEvent, down: boolean): void {
+    // Windows presses Ctrl along with AltGr, which would turn the character into a shortcut.
+    if (down && e.key === "AltGraph") this.tell("ControlLeft", 0, false);
+    this.tell(e.code || e.key, symbol(e), down);
+  }
+
+  private tell(key: string, symbol: number, down: boolean): void {
+    const sym = this.held.get(key) ?? (down ? symbol : 0);
+    if (!sym) return;
+    if (down) this.held.set(key, sym);
+    else this.held.delete(key);
+    this.message(5, down ? 1 : 0, sym & 0xff, (sym >> 8) & 0xff, (sym >> 16) & 0xff, sym >>> 24);
   }
 
   private press(e: MouseEvent, down: boolean): void {

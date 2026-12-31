@@ -131,6 +131,7 @@ drwxr-xr-x 2 user 4096 logs
             <option value="ssh">SSH</option>
             <option value="telnet">Telnet</option>
             <option value="rdp">RDP</option>
+            <option value="vnc">VNC</option>
             <option value="serial">Serial</option>
           </select>
         </label>
@@ -151,6 +152,9 @@ drwxr-xr-x 2 user 4096 logs
         <button id="add-jump" type="button" title="Connect through another SSH server, also called an SSH gateway">Add jump host (SSH gateway)</button>
         <label id="x11-field" class="check" title="Needs an X server on this computer, such as VcXsrv, Xming or XQuartz"><input name="x11" type="checkbox" /> Forward X11 to this computer</label>
         <p class="hint">The password goes to your system credential store, not to a file.</p>
+        </fieldset>
+        <fieldset id="vnc-fields">
+          <p class="hint">VNC is not encrypted. Anyone on the way can see the screen and what you type. A jump host protects the way up to it.</p>
         </fieldset>
         <fieldset id="telnet-fields">
           <p class="hint">Telnet is not encrypted. Anyone on the way can read what you type, passwords included.</p>

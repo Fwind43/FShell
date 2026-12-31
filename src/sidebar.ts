@@ -21,6 +21,7 @@ interface Profile {
   serial: SerialOptions | null;
   telnet: boolean;
   rdp: boolean;
+  vnc: boolean;
   forwards: unknown[];
   jumps: Jump[];
 }
@@ -36,15 +37,17 @@ let editing: Profile | undefined;
 /** What the editor was filled from, also when that makes a copy. */
 let source: Profile | undefined;
 
-const address = ({ serial, telnet, rdp, user, host, port }: Profile) =>
+const address = ({ serial, telnet, rdp, vnc, user, host, port }: Profile) =>
   serial
     ? `${serial.path} ${serial.baud}`
-    : `${telnet ? "telnet " : rdp ? "rdp " : ""}${!telnet && user ? `${user}@` : ""}${host}:${port}`;
+    : `${telnet ? "telnet " : rdp ? "rdp " : vnc ? "vnc " : ""}${!telnet && user ? `${user}@` : ""}${host}:${port}`;
 
 async function connect(profile: Profile): Promise<void> {
-  const { id, name, host, port, keyPath, x11, serial, telnet, rdp, jumps } = profile;
+  const { id, name, host, port, keyPath, x11, serial, telnet, rdp, vnc, jumps } = profile;
   if (serial) return void new Tab({ kind: "serial", options: serial }, name);
   if (telnet) return void new Tab({ kind: "telnet", options: { host, port } }, name);
+  // VNC signs in with a password alone, so there is no user to ask for.
+  if (vnc) return void new Tab({ kind: "desktop", options: { vnc, host, port, user: "", jumps }, profile: id }, name);
   // Imported sessions may lack the user. It is kept for the next time.
   const user = profile.user || (await ask(t("User name on {}", host), t("Connect"), ""))?.trim();
   if (!user) return;
@@ -56,7 +59,7 @@ async function connect(profile: Profile): Promise<void> {
     }
     void refresh();
   }
-  if (rdp) return void new Tab({ kind: "rdp", options: { host, port, user, jumps }, profile: id }, name);
+  if (rdp) return void new Tab({ kind: "desktop", options: { vnc, host, port, user, jumps }, profile: id }, name);
   new Tab({ kind: "ssh", options: { host, port, user, keyPath: keyPath ?? undefined, x11, jumps }, profile: id }, name);
 }
 
@@ -77,7 +80,7 @@ function mark(): void {
     const el = list.querySelector<HTMLElement>(`.profile[data-id="${CSS.escape(profile.id)}"]`);
     if (!el) continue;
     const on = live.some((target) => {
-      if (target.kind === "ssh" || target.kind === "rdp") return target.profile === profile.id;
+      if (target.kind === "ssh" || target.kind === "desktop") return target.profile === profile.id;
       if (target.kind === "serial") return target.options.path === profile.serial?.path;
       return target.kind === "telnet" && profile.telnet && target.options.host === profile.host && target.options.port === profile.port;
     });
@@ -144,7 +147,7 @@ function row(profile: Profile): HTMLElement {
     if (e.detail < 2) connect(profile);
   };
   open.title = address(profile);
-  open.prepend(icon(profile.serial ? "serial" : profile.rdp ? "desktop" : "server"));
+  open.prepend(icon(profile.serial ? "serial" : profile.rdp || profile.vnc ? "desktop" : "server"));
   el.dataset.id = profile.id;
   const actions = (x: number, y: number) =>
     menu(x, y, [
@@ -244,6 +247,7 @@ function edit(profile?: Profile, copy = false): void {
     } else {
       if (profile.telnet) field("protocol").value = "telnet";
       if (profile.rdp) field("protocol").value = "rdp";
+  if (profile.vnc) field("protocol").value = "vnc";
       field("port").value = String(profile.port);
     }
     field("keyPath").value = profile.keyPath ?? "";
@@ -263,9 +267,11 @@ function showProtocol(): void {
   const protocol = field("protocol").value;
   const serial = protocol === "serial";
   const rdp = protocol === "rdp";
+  const vnc = protocol === "vnc";
   const shown = [
     ["host-fields", !serial],
-    ["ssh-fields", protocol === "ssh" || rdp],
+    ["ssh-fields", protocol === "ssh" || rdp || vnc],
+    ["vnc-fields", vnc],
     ["telnet-fields", protocol === "telnet"],
     ["serial-fields", serial],
   ] as const;
@@ -273,10 +279,12 @@ function showProtocol(): void {
     const fields = $<HTMLFieldSetElement>(id);
     fields.disabled = fields.hidden = !on;
   }
-  $("key-field").hidden = $("x11-field").hidden = rdp;
+  $("key-field").hidden = $("x11-field").hidden = rdp || vnc;
+  // VNC knows only a password.
+  field("user").closest("label")!.hidden = field("user").disabled = vnc;
   // Connecting asks for it.
   field("user").required = !rdp;
-  field("name").placeholder = serial ? t("Serial port") : protocol === "telnet" ? t("Host") : "user@host";
+  field("name").placeholder = serial ? t("Serial port") : protocol === "telnet" || vnc ? t("Host") : "user@host";
   field(serial ? "path" : "host").focus();
   if (!serial) return;
   invoke<string[]>("list_serial_ports").then(
@@ -288,7 +296,7 @@ function showProtocol(): void {
 // The usual port follows the protocol, one typed by hand stays.
 field("protocol").addEventListener("change", () => {
   const port = field("port");
-  const usual: Record<string, string> = { ssh: "22", telnet: "23", rdp: "3389" };
+  const usual: Record<string, string> = { ssh: "22", telnet: "23", rdp: "3389", vnc: "5900" };
   const next = usual[field("protocol").value];
   if (next && Object.values(usual).includes(port.value)) port.value = next;
 });
@@ -307,10 +315,11 @@ form.onsubmit = async (e) => {
   };
   const telnet = field("protocol").value === "telnet";
   const rdp = field("protocol").value === "rdp";
-  const ssh = !serial && !telnet && !rdp;
+  const vnc = field("protocol").value === "vnc";
+  const ssh = !serial && !telnet && !rdp && !vnc;
   const profile: Profile = {
     id: editing?.id ?? crypto.randomUUID(),
-    name: text("name") || (serial ? serial.path : telnet || !text("user") ? host : `${text("user")}@${host}`),
+    name: text("name") || (serial ? serial.path : telnet || vnc || !text("user") ? host : `${text("user")}@${host}`),
     group: text("group"),
     host: serial ? "" : host,
     port: serial ? 0 : Number(text("port")),
@@ -322,10 +331,11 @@ form.onsubmit = async (e) => {
     serial,
     telnet,
     rdp,
+    vnc,
     forwards: source?.forwards ?? [],
-    jumps: ssh || rdp ? readJumps() : [],
+    jumps: ssh || rdp || vnc ? readJumps() : [],
   };
-  const password = !(ssh || rdp) || field("forget").checked ? "" : field("password").value || null;
+  const password = !(ssh || rdp || vnc) || field("forget").checked ? "" : field("password").value || null;
   try {
     await invoke("save_profile", { profile, password });
   } catch (error) {

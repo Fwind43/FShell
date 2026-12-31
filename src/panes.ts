@@ -54,11 +54,11 @@ class Pane {
   }
 
   get receives(): boolean {
-    return multi && this.target.kind !== "rdp" && this.included.checked && this.state === "connected";
+    return multi && this.target.kind !== "desktop" && this.included.checked && this.state === "connected";
   }
 
   sync(): void {
-    this.bar.hidden = !multi || this.target.kind === "rdp";
+    this.bar.hidden = !multi || this.target.kind === "desktop";
     this.bar.title = t("Receives what you type in the other terminals");
     this.caption.textContent = this.tab.title;
     this.element.classList.toggle("excluded", multi && !this.included.checked);
@@ -163,7 +163,7 @@ class Pane {
     const keep = document.createElement("input");
     keep.type = "checkbox";
     if (remember) {
-      const saved = (this.target.kind === "ssh" || this.target.kind === "rdp") && this.target.profile;
+      const saved = (this.target.kind === "ssh" || this.target.kind === "desktop") && this.target.profile;
       const label = document.createElement("label");
       label.className = "check";
       label.append(keep, saved ? errorText(remember) : t("{} and save this session", errorText(remember)));
@@ -231,7 +231,7 @@ export class Tab {
     this.closer.className = "close";
     const kind = document.createElement("span");
     kind.className = "kind";
-    kind.append(icon(target.kind === "local" ? "terminal" : target.kind === "serial" ? "serial" : target.kind === "rdp" ? "desktop" : "server"));
+    kind.append(icon(target.kind === "local" ? "terminal" : target.kind === "serial" ? "serial" : target.kind === "desktop" ? "desktop" : "server"));
     this.head.append(kind, this.label, this.closer);
     this.head.onauxclick = (e) => {
       if (e.button === 1) this.close();

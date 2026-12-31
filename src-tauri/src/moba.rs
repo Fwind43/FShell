@@ -81,6 +81,7 @@ fn session(
         serial: None,
         telnet: false,
         rdp: false,
+        vnc: false,
         forwards: Vec::new(),
         jumps: Vec::new(),
     };
@@ -150,6 +151,22 @@ fn session(
             for (used, about) in [
                 (!field(7).is_empty(), "gateway"),
                 (!matches!(field(11), "" | "0"), "proxy"),
+            ] {
+                if used {
+                    let name = profile.name.clone();
+                    report.incomplete.push(Remark { name, about });
+                }
+            }
+            return Some(profile);
+        }
+        "5" if !field(1).is_empty() => {
+            profile.vnc = true;
+            profile.host = field(1).into();
+            profile.port = field(2).parse().unwrap_or(5900);
+            profile.jumps = gateways([5, 6, 7, 8].map(field), home);
+            for (used, about) in [
+                (field(4) == "-1", "view only"),
+                (!matches!(field(13), "" | "0"), "proxy"),
             ] {
                 if used {
                     let name = profile.name.clone();
@@ -280,6 +297,26 @@ mod tests {
         assert!(all[1].jumps.is_empty());
         assert_eq!(report.incomplete, [Remark { name: "far".into(), about: "gateway" }]);
         assert!(report.skipped.is_empty());
+    }
+
+    #[test]
+    fn vnc_sessions_are_read() {
+        let (all, report) = read(concat!(
+            "[Bookmarks]\n",
+            "desk=#128#5%h%5901%-1%0%gw%2222%me%C:\\k%0%0%-1%%0%%#f\n",
+            "far=#128#5%h%%-1%-1%%%%%0%0%-1%%2%p%1080#f\n",
+            "empty=#128#5%%5900%#f\n",
+        ));
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().all(|p| p.vnc && !p.rdp && !p.telnet && p.user.is_empty()));
+        assert_eq!((all[0].host.as_str(), all[0].port, all[1].port), ("h", 5901, 5900));
+        let jump = &all[0].jumps[0];
+        assert_eq!((jump.host.as_str(), jump.port, jump.user.as_str()), ("gw", 2222, "me"));
+        assert_eq!(jump.key_path.as_deref(), Some("C:\\k"));
+        assert!(all[1].jumps.is_empty());
+        let about: Vec<_> = report.incomplete.iter().map(|r| (r.name.as_str(), r.about)).collect();
+        assert_eq!(about, [("far", "view only"), ("far", "proxy")]);
+        assert_eq!(report.skipped, [Remark { name: "empty".into(), about: "VNC" }]);
     }
 
     #[test]

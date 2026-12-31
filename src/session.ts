@@ -45,7 +45,9 @@ export interface TelnetOptions {
   port: number;
 }
 
-export interface RdpOptions {
+export interface DesktopOptions {
+  /** VNC instead of RDP. */
+  vnc: boolean;
   host: string;
   port: number;
   /** May be written as DOMAIN\user. */
@@ -55,7 +57,7 @@ export interface RdpOptions {
 }
 
 export type Target =
-  | { kind: "rdp"; options: RdpOptions; profile?: string }
+  | { kind: "desktop"; options: DesktopOptions; profile?: string }
   | { kind: "serial"; options: SerialOptions }
   | { kind: "telnet"; options: TelnetOptions }
   | { kind: "local"; shell?: string }
@@ -141,7 +143,7 @@ export abstract class Session {
 }
 
 export const newSession = (target: Target): Session =>
-  target.kind === "rdp" ? new DesktopSession() : new TerminalSession();
+  target.kind === "desktop" ? new DesktopSession() : new TerminalSession();
 
 class TerminalSession extends Session {
   override bracketed = () => this.term.modes.bracketedPasteMode;
@@ -294,7 +296,7 @@ class DesktopSession extends Session {
   }
 
   async start(target: Target, onEvent: (event: SessionEvent) => void): Promise<void> {
-    if (target.kind !== "rdp") return;
+    if (target.kind !== "desktop") return;
     const size = this.view.wanted;
     this.asked = `${size.cols} ${size.rows}`;
     this.show();
@@ -307,7 +309,8 @@ class DesktopSession extends Session {
     const events = new Channel<SessionEvent>();
     events.onmessage = onEvent;
     const { options, profile = null } = target;
-    await invoke("open_rdp", { id: this.id, ...size, data, events, options, profile });
+    this.view.keysyms = options.vnc;
+    await invoke("open_desktop", { id: this.id, ...size, data, events, options, profile });
   }
 
   show(): void {

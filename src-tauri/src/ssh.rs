@@ -53,6 +53,8 @@ pub struct SshOptions {
     /// Set when this stands for a remote desktop, whose secrets are kept apart.
     #[serde(skip)]
     pub rdp: bool,
+    #[serde(skip)]
+    pub vnc: bool,
 }
 
 impl SshOptions {
@@ -75,6 +77,7 @@ impl SshOptions {
             jumps: Vec::new(),
             jump_secrets: Vec::new(),
             rdp: false,
+            vnc: false,
         }
     }
 }

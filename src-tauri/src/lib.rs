@@ -1,10 +1,12 @@
 mod cwd;
+mod desktop;
 mod forward;
 mod hostkeys;
 mod local;
 mod moba;
 mod profiles;
 mod rdp;
+mod vnc;
 mod serial;
 mod session;
 mod sftp;
@@ -197,11 +199,11 @@ fn open_ssh(
 /// `cols` and `rows` are the size of the picture in pixels.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-fn open_rdp(
+fn open_desktop(
     handle: AppHandle,
     app: State<'_, App>,
     id: u32,
-    mut options: rdp::RdpOptions,
+    mut options: desktop::DesktopOptions,
     profile: Option<String>,
     cols: u16,
     rows: u16,
@@ -236,9 +238,13 @@ fn open_rdp(
         let out = data_sink(data);
         // On a thread of its own: decoding is heavy, and the login of IronRDP is not provably `Send`.
         let run = move || {
-            tauri::async_runtime::block_on(rdp::run(
-                shell, cmds, hosts, options, cols, rows, out, remember,
-            ))
+            tauri::async_runtime::block_on(async move {
+                if options.vnc {
+                    vnc::run(shell, cmds, hosts, options, cols, rows, out, remember).await
+                } else {
+                    rdp::run(shell, cmds, hosts, options, cols, rows, out, remember).await
+                }
+            })
         };
         blocking(run).await.map_err(anyhow::Error::msg)
     };
@@ -507,7 +513,7 @@ pub fn run() {
             open_ssh,
             open_serial,
             open_telnet,
-            open_rdp,
+            open_desktop,
             list_serial_ports,
             write,
             resize,

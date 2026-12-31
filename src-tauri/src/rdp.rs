@@ -25,60 +25,18 @@ use ironrdp::session::image::DecodedImage;
 use ironrdp::session::{ActiveStage, ActiveStageBuilder, ActiveStageOutput, GracefulDisconnectReason};
 use ironrdp_tokio::{FramedWrite as _, NetworkClient, TokioFramed};
 use parking_lot::Mutex;
-use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
+use crate::desktop::{put, reach, Area, DesktopOptions, Stream, View, CONNECT_TIMEOUT};
 use crate::hostkeys::{HostKeys, Trust};
 use crate::session::{Cmd, DataSink, Event, PromptField, Session};
-use crate::ssh::{self, Jump, Learned, SshOptions};
+use crate::ssh::Learned;
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(40);
-/// Frames the page may have received but not painted yet.
-const MAX_IN_FLIGHT: usize = 2;
-/// More changed areas than this are sent as one.
-const MAX_AREAS: usize = 16;
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RdpOptions {
-    pub host: String,
-    pub port: u16,
-    /// May carry the domain, as in `DOMAIN\user`.
-    pub user: String,
-    pub password: Option<String>,
-    #[serde(default)]
-    pub jumps: Vec<Jump>,
-    /// The saved secrets of `jumps`, in the same order.
-    #[serde(skip)]
-    pub jump_secrets: Vec<Learned>,
-}
 
-impl RdpOptions {
-    /// What the saved secrets of this session are looked up with.
-    pub fn place(&self) -> crate::ssh::SshOptions {
-        crate::ssh::SshOptions {
-            host: self.host.clone(),
-            port: self.port,
-            user: self.user.clone(),
-            password: None,
-            key_path: None,
-            x11: false,
-            passphrase: None,
-            forwards: Vec::new(),
-            jumps: self.jumps.clone(),
-            jump_secrets: Vec::new(),
-            rdp: true,
-        }
-    }
-}
-
-trait Stream: AsyncRead + AsyncWrite + Unpin + Send + Sync {}
-impl<T: AsyncRead + AsyncWrite + Unpin + Send + Sync> Stream for T {}
 type Wire = TokioFramed<ironrdp_tls::TlsStream<Box<dyn Stream>>>;
 
 /// Only NTLM is offered, which never needs to reach a domain controller.
@@ -190,7 +148,7 @@ async fn check_certificate(session: &Session, hosts: &HostKeys, host: &str, port
 }
 
 /// Fills in whatever the saved session lacks. The flag tells whether to keep the password.
-async fn credentials(session: &Session, opts: &RdpOptions) -> Result<(String, String, bool)> {
+async fn credentials(session: &Session, opts: &DesktopOptions) -> Result<(String, String, bool)> {
     if let (false, Some(password)) = (opts.user.is_empty(), &opts.password) {
         return Ok((opts.user.clone(), password.clone(), false));
     }
@@ -215,61 +173,10 @@ async fn credentials(session: &Session, opts: &RdpOptions) -> Result<(String, St
     Ok((user, values.next().unwrap_or_default(), answer.remember))
 }
 
-/// The connection to the server and, when it goes through jump hosts, the logins that carry it.
-struct Route {
-    stream: Box<dyn Stream>,
-    learned: Vec<Learned>,
-    _hops: Box<dyn std::any::Any + Send + Sync>,
-}
-
-async fn reach(session: &Arc<Session>, hosts: &Arc<HostKeys>, opts: &RdpOptions) -> Result<Route> {
-    let target = format!("{}:{}", opts.host, opts.port);
-    let Some((last, before)) = opts.jumps.split_last() else {
-        let stream = timeout(CONNECT_TIMEOUT, TcpStream::connect((opts.host.as_str(), opts.port)))
-            .await
-            .context("The server did not answer in time")?
-            .with_context(|| format!("Could not connect to {target}"))?;
-        let _ = stream.set_nodelay(true);
-        return Ok(Route { stream: Box::new(stream), learned: Vec::new(), _hops: Box::new(()) });
-    };
-    let secrets = opts.jump_secrets.get(before.len()).cloned().unwrap_or_default();
-    let gateway = SshOptions {
-        host: last.host.clone(),
-        port: last.port,
-        user: if last.user.is_empty() { opts.user.clone() } else { last.user.clone() },
-        password: secrets.password,
-        key_path: last.key_path.clone(),
-        x11: false,
-        passphrase: secrets.passphrase,
-        forwards: Vec::new(),
-        jumps: before.to_vec(),
-        jump_secrets: opts.jump_secrets.iter().take(before.len()).cloned().collect(),
-        rdp: false,
-    };
-    let (hops, learned) = ssh::connect(session, hosts.clone(), &gateway).await?;
-    let via = hops.last().context("No jump host is connected.")?;
-    let channel = timeout(
-        CONNECT_TIMEOUT,
-        via.channel_open_direct_tcpip(opts.host.clone(), opts.port.into(), "127.0.0.1", 0),
-    )
-    .await
-    .map_err(|_| anyhow!("Connection to {target} timed out."))?
-    .with_context(|| format!("Could not connect to {target}"))?;
-    Ok(Route { stream: Box::new(channel.into_stream()), learned, _hops: Box::new(hops) })
-}
-
 /// What the page is shown.
 struct Screen {
     image: DecodedImage,
-    dirty: Vec<InclusiveRectangle>,
-    in_flight: usize,
-    out: DataSink,
-}
-
-fn put(message: &mut Vec<u8>, numbers: &[u16]) {
-    for n in numbers {
-        message.extend_from_slice(&n.to_le_bytes());
-    }
+    view: View,
 }
 
 fn new_image(size: DesktopSize) -> DecodedImage {
@@ -278,64 +185,20 @@ fn new_image(size: DesktopSize) -> DecodedImage {
 
 impl Screen {
     fn new(size: DesktopSize, out: DataSink) -> Self {
-        let screen = Self { image: new_image(size), dirty: Vec::new(), in_flight: 0, out };
-        screen.announce(size);
-        screen
-    }
-
-    fn announce(&self, size: DesktopSize) {
-        let mut message = vec![1];
-        put(&mut message, &[size.width, size.height]);
-        (self.out)(message);
+        Self { image: new_image(size), view: View::new(size.width, size.height, out) }
     }
 
     fn resize(&mut self, size: DesktopSize) {
         self.image = new_image(size);
-        self.dirty.clear();
-        self.announce(size);
+        self.view.resize(size.width, size.height);
     }
 
     fn touch(&mut self, area: InclusiveRectangle) {
-        self.dirty.push(area);
-        if self.dirty.len() > MAX_AREAS {
-            let all = self.dirty.drain(..).reduce(|a, b| InclusiveRectangle {
-                left: a.left.min(b.left),
-                top: a.top.min(b.top),
-                right: a.right.max(b.right),
-                bottom: a.bottom.max(b.bottom),
-            });
-            self.dirty.extend(all);
-        }
+        self.view.touch(Area { left: area.left, top: area.top, right: area.right, bottom: area.bottom });
     }
 
-    /// Sends the changed areas, unless the page is still busy with earlier ones.
     fn flush(&mut self) {
-        if self.dirty.is_empty() || self.in_flight >= MAX_IN_FLIGHT {
-            return;
-        }
-        let (width, height) = (self.image.width(), self.image.height());
-        let stride = self.image.stride();
-        let data = self.image.data();
-        let mut message = vec![2];
-        for area in self.dirty.drain(..) {
-            let (right, bottom) = (area.right.min(width - 1), area.bottom.min(height - 1));
-            if area.left > right || area.top > bottom {
-                continue;
-            }
-            let (w, h) = (right - area.left + 1, bottom - area.top + 1);
-            put(&mut message, &[area.left, area.top, w, h]);
-            for y in area.top..=bottom {
-                let from = usize::from(y) * stride + usize::from(area.left) * 4;
-                let start = message.len();
-                message.extend_from_slice(&data[from..from + usize::from(w) * 4]);
-                // The fourth byte is unused by the server, but transparency to the page.
-                message[start..].iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
-            }
-        }
-        if message.len() > 1 {
-            self.in_flight += 1;
-            (self.out)(message);
-        }
+        self.view.flush(self.image.data(), self.image.stride());
     }
 }
 
@@ -445,13 +308,13 @@ async fn act(
         match output {
             ActiveStageOutput::ResponseFrame(frame) => wire.write_all(&frame).await?,
             ActiveStageOutput::GraphicsUpdate(area) => screen.touch(area),
-            ActiveStageOutput::PointerDefault => (screen.out)(vec![3, 1]),
-            ActiveStageOutput::PointerHidden => (screen.out)(vec![3, 0]),
+            ActiveStageOutput::PointerDefault => (screen.view.out)(vec![3, 1]),
+            ActiveStageOutput::PointerHidden => (screen.view.out)(vec![3, 0]),
             ActiveStageOutput::PointerBitmap(pointer) => {
                 let mut message = vec![4];
                 put(&mut message, &[pointer.hotspot_x, pointer.hotspot_y, pointer.width, pointer.height]);
                 message.extend_from_slice(&pointer.bitmap_data);
-                (screen.out)(message);
+                (screen.view.out)(message);
             }
             ActiveStageOutput::DeactivateAll => reactivate(wire, stage, factory, screen).await?,
             ActiveStageOutput::ServerRedirection(_) => {
@@ -472,7 +335,7 @@ pub async fn run(
     session: Arc<Session>,
     mut cmds: mpsc::UnboundedReceiver<Cmd>,
     hosts: Arc<HostKeys>,
-    opts: RdpOptions,
+    opts: DesktopOptions,
     width: u16,
     height: u16,
     out: DataSink,
@@ -585,7 +448,7 @@ pub async fn run(
                                 l & 4 != 0,
                                 l & 8 != 0,
                             )),
-                            Input::Painted => screen.in_flight = screen.in_flight.saturating_sub(1),
+                            Input::Painted => screen.view.painted(),
                         }
                     }
                     if events.is_empty() {

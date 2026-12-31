@@ -55,6 +55,8 @@ const zh: Record<string, string> = {
   "Forward X11 to this computer": "把 X11 转发到这台电脑",
   "The password goes to your system credential store, not to a file.": "密码保存在系统的凭据库里，不会写进文件。",
   "Serial port": "串口",
+  "VNC is not encrypted. Anyone on the way can see the screen and what you type. A jump host protects the way up to it.":
+    "VNC 不加密，途中的人能看到画面和你输入的内容。经由跳板机连接时，到跳板机为止的这一段是加密的。",
   "Telnet is not encrypted. Anyone on the way can read what you type, passwords included.":
     "Telnet 不加密，途中的人能看到你输入的内容，包括密码。",
   "Baud rate": "波特率",
@@ -216,6 +218,7 @@ const zh: Record<string, string> = {
     "密码不会导入。首次连接时输入，可以选择记住。",
   "Not imported, FShell cannot open these:": "未导入，FShell 打不开这些：",
   "Imported without these settings:": "已导入，但缺少这些设置：",
+  "view only": "只看不操作",
   "proxy": "代理",
   "gateway": "网关（跳板机）",
   "command": "登录后执行的命令",
@@ -238,6 +241,12 @@ const errors: Record<string, string> = {
   "The server did not show a certificate.": "服务器没有出示证书。",
   "The certificate of the server has no usable key.": "服务器证书中没有可用的密钥。",
   "Sign-in failed. Check the user name and password": "登录失败。请检查用户名和密码",
+  "Sign-in failed. Check the password.": "登录失败。请检查密码。",
+  "The server refused the connection": "服务器拒绝了连接",
+  "The server only offers sign-in methods that are not supported. Allow VNC password authentication on it.":
+    "服务器只提供不支持的登录方式。请在服务器上允许 VNC 密码验证。",
+  "The desktop of the server is too large.": "服务器的桌面太大。",
+  "The server does not answer": "服务器没有响应",
   "Authentication cancelled.": "已取消身份验证。",
   "Password": "密码",
   "Key passphrase": "私钥口令",
