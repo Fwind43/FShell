@@ -51,6 +51,15 @@ impl App {
     fn get(&self, id: u32) -> Option<Arc<Session>> {
         self.sessions.lock().get(&id).cloned()
     }
+
+    /// Ends everything the previous page started. A reloaded page has no way
+    /// to reach those sessions, so their shells would stay until FShell exits.
+    fn reset(&self) {
+        for (_, session) in self.sessions.lock().drain() {
+            session.close();
+        }
+        self.transfers.lock().clear();
+    }
 }
 
 fn data_sink(channel: Channel<InvokeResponseBody>) -> DataSink {
@@ -79,7 +88,14 @@ fn supervise(
             Ok(code) => (String::new(), code),
             Err(e) => (format!("{e:#}"), None),
         };
-        app.state::<App>().sessions.lock().remove(&id);
+        {
+            // After a reload the same id may already belong to a new session.
+            let state = app.state::<App>();
+            let mut sessions = state.sessions.lock();
+            if sessions.get(&id).is_some_and(|current| Arc::ptr_eq(current, &session)) {
+                sessions.remove(&id);
+            }
+        }
         session.emit(Event::Exit { message, code });
     });
 }
@@ -517,6 +533,13 @@ fn cancel_transfer(app: State<'_, App>, transfer: u32) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .on_page_load(|webview, payload| {
+            if let tauri::webview::PageLoadEvent::Started = payload.event() {
+                if let Some(app) = webview.try_state::<App>() {
+                    app.reset();
+                }
+            }
+        })
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             app.manage(App {
