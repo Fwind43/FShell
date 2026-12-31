@@ -2,7 +2,7 @@
 
 A fast, free and open source SSH client and terminal, built with Tauri, Rust and xterm.js. No limits on tabs or saved sessions.
 
-> Early version (0.1.0). It has been tested on Windows only. A Linux x86_64 program (cross-compiled) and an Android arm64 debug APK have been built, but neither has been run yet. The code and the CI workflow also cover macOS, where nothing has been built.
+> Early version (0.1.1). It has been tested on Windows only. A Linux x86_64 program (cross-compiled) and an Android arm64 debug APK have been built, but neither has been run yet. GitHub Actions also builds the Linux and macOS packages on the releases page, and nobody has run those yet either.
 
 ## Features
 
@@ -23,6 +23,15 @@ A fast, free and open source SSH client and terminal, built with Tauri, Rust and
 - **Finding things**: a command palette, search in the terminal output, and a status bar
 - **Languages**: English and Simplified Chinese. FShell follows the system language at first, and the button in the status bar switches it at any time
 - **Safety**: passwords are kept in the system credential store, a password typed at sign-in is saved only if you tick the box and the login succeeds, and a changed host key blocks the connection
+
+## Install
+
+Get the files from the [releases page](https://github.com/Fwind43/FShell/releases). On Windows there are two kinds of installer:
+
+- `setup.exe` asks whether to install for you only or for everyone on the PC. Windows may ask for administrator rights as soon as it starts, even if you then choose to install for yourself
+- `.msi`, in English or Chinese, always installs for everyone and needs administrator rights
+
+Pick one of them, since installing both ways can leave you with two copies. Sessions and settings are kept separately for each Windows user either way.
 
 ## Shortcuts
 
