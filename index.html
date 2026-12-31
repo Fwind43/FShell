@@ -29,8 +29,22 @@
     <nav id="tabs" role="tablist" aria-label="Sessions"></nav>
     <div id="side-tabs" role="group" aria-label="Side panel" hidden>
       <button id="side-sessions" aria-controls="sidebar">Sessions</button>
+      <button id="side-tools" aria-controls="tools-panel">Tools</button>
+      <button id="side-macros" aria-controls="macros-panel">Macros</button>
       <button id="side-files" aria-controls="files">Files</button>
     </div>
+    <aside id="tools-panel" class="side-list" aria-label="Tools" hidden>
+      <button data-for="toggle-forwards" data-icon="forward">Port forwards</button>
+      <button data-for="type-in-all" data-icon="type-in-all">Type in all terminals at once</button>
+      <button data-for="open-find" data-icon="search">Find in terminal</button>
+      <button data-for="open-look" data-icon="look">Appearance</button>
+      <button data-for="import-sessions" data-icon="import">Import from MobaXterm</button>
+    </aside>
+    <aside id="macros-panel" class="side-list" aria-label="Macros" hidden>
+      <button id="macros-record" data-icon="macro">Record a macro</button>
+      <p id="macros-none">No macros yet. Recorded macros are listed here.</p>
+      <div id="macros-list"></div>
+    </aside>
     <aside id="sidebar" aria-label="Saved sessions">
       <form id="connect">
         <input id="address" placeholder="user@host:port" aria-label="SSH address" autocomplete="off" spellcheck="false" required />

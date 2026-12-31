@@ -76,6 +76,8 @@ const zh: Record<string, string> = {
   "Toggle saved sessions": "显示或隐藏已保存的会话",
   "Sessions": "会话",
   "Side panel": "侧栏",
+  "Tools": "工具",
+  "No macros yet. Recorded macros are listed here.": "还没有宏。录制后会列在这里。",
   "Move files to the other side": "把文件面板移到另一侧",
   "New local terminal": "新建本地终端",
   "Remote files": "远程文件",

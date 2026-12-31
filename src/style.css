@@ -20,7 +20,7 @@
 
 body {
   display: grid;
-  grid-template: auto auto minmax(0, 1fr) auto / auto minmax(0, 1fr) auto;
+  grid-template: auto auto minmax(0, 1fr) auto / auto auto minmax(0, 1fr) auto;
   height: 100vh;
   margin: 0;
   overflow: hidden;
@@ -77,7 +77,7 @@ header {
 #address { flex: 1 1 0; min-width: 0; }
 #key-path { flex: 1 0 100%; min-width: 0; order: 1; }
 
-#tabs { display: flex; grid-area: 2 / 2; gap: 2px; min-width: 0; padding: 5px 6px 0; overflow-x: auto; scrollbar-width: none; background: var(--bar); }
+#tabs { display: flex; grid-area: 2 / 3; gap: 2px; min-width: 0; padding: 5px 6px 0; overflow-x: auto; scrollbar-width: none; background: var(--bar); }
 #tabs:empty { padding: 0; }
 
 .tab { position: relative; display: flex; flex: 0 0 auto; }
@@ -109,7 +109,7 @@ header {
 .tab.ended .title { color: var(--muted); text-decoration: line-through; }
 .tab.attention .title { color: var(--accent); font-weight: 600; }
 
-#panes { grid-area: 3 / 2; }
+#panes { grid-area: 3 / 3; }
 #panes, .pane { position: relative; min-width: 0; min-height: 0; }
 .pane { display: grid; flex: 1 1 0; grid-template-rows: minmax(0, 1fr) auto; background: var(--term); }
 .terminal { min-width: 0; min-height: 0; margin: 4px 0 0 6px; overflow: hidden; }
@@ -204,11 +204,11 @@ header {
 .excluded > .terminal { opacity: 0.6; }
 .excluded.current > .terminal { opacity: 1; }
 
-#sidebar, #files { position: relative; max-width: 40vw; }
+#sidebar, #files, .side-list { position: relative; max-width: 40vw; }
 .sizer { position: absolute; inset: 0 -3px 0 auto; z-index: 2; box-sizing: border-box; width: 6px; padding: 0 2px; background-clip: content-box; cursor: col-resize; touch-action: none; }
 #files .sizer { inset: 0 auto 0 -3px; }
 .sizer:hover, .sizer:active, .sizer:focus-visible { background-color: var(--accent); }
-#sidebar { grid-area: 2 / 1 / 4 / 2; display: flex; flex-direction: column; width: 240px; min-height: 0; border-right: 1px solid var(--line); background: var(--surface); }
+#sidebar { grid-area: 2 / 2 / 4 / 3; display: flex; flex-direction: column; width: 240px; min-height: 0; border-right: 1px solid var(--line); background: var(--surface); }
 .tools { display: flex; gap: 4px; padding: 6px; }
 #filter { flex: 1; min-width: 0; }
 #profiles { flex: 1; min-height: 0; padding: 0 6px 6px; overflow-y: auto; }
@@ -276,16 +276,25 @@ dialog.edit h2 { overflow-wrap: anywhere; }
 .edit footer p { flex: 1; min-width: 0; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .edit footer p.error { color: var(--danger); }
 
-#files { grid-area: 2 / 3 / 4 / 4; display: flex; flex-direction: column; width: 300px; min-height: 0; border-left: 1px solid var(--line); background: var(--surface); }
+#files { grid-area: 2 / 4 / 4 / 5; display: flex; flex-direction: column; width: 300px; min-height: 0; border-left: 1px solid var(--line); background: var(--surface); }
 /* With both panels open in a small window, the terminal keeps at least 280px. */
-:where(:root:not(.mobile) body:has(> #sidebar:not([hidden])):has(> #files:not([hidden]))) > :is(#sidebar, #files) {
+:where(:root:not(.mobile) body:has(> :is(#sidebar, .side-list):not([hidden])):has(> #files:not([hidden]))) > :is(#sidebar, #files, .side-list) {
   max-width: min(40vw, max(160px, (100vw - 280px) / 2));
 }
-/* Files on the left share the column of the sessions, under a switch in line with the tabs. */
-#side-tabs { display: flex; grid-area: 2 / 1; gap: 2px; width: 0; min-width: 100%; padding: 5px 6px 0; border-right: 1px solid var(--line); background: var(--bar); }
-#side-tabs button { flex: 1; min-width: 0; overflow: hidden; border-color: transparent; border-radius: 4px 4px 0 0; background: none; color: var(--muted); text-overflow: ellipsis; }
+/* The strip at the far left picks the panel beside it. */
+#side-tabs { display: flex; grid-area: 2 / 1 / 4 / 2; flex-direction: column; gap: 2px; width: 28px; padding: 5px 0 5px 3px; border-right: 1px solid var(--line); background: var(--bar); }
+#side-tabs button { flex: 0 1 auto; flex-direction: row; min-height: 0; width: 25px; height: auto; padding: 10px 0; overflow: hidden; border-color: transparent; border-radius: 0 4px 4px 0; background: none; color: var(--muted); writing-mode: vertical-rl; transform: rotate(180deg); }
+/* Chinese is upright in a vertical line, so it is not turned. */
+#side-tabs:lang(zh) button { border-radius: 4px 0 0 4px; transform: none; }
 #side-tabs button[aria-pressed="true"] { background: var(--surface); color: var(--text); }
-.files-left #sidebar, .files-left #files { grid-area: 3 / 1; }
+.files-left #files { grid-area: 2 / 2 / 4 / 3; }
+.side-list { display: flex; grid-area: 2 / 2 / 4 / 3; flex-direction: column; gap: 2px; box-sizing: border-box; width: var(--sidebar-width); min-height: 0; padding: 6px; border-right: 1px solid var(--line); background: var(--surface); }
+.side-list button { display: flex; flex: none; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; overflow: hidden; border-color: transparent; background: none; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.side-list button:hover:enabled { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.side-list p { margin: 6px 2px; color: var(--muted); }
+#macros-list { flex: 1; min-height: 0; overflow-y: auto; }
+#macros-list > div { display: flex; }
+#macros-list button:first-child { display: block; flex: 1; }
 .files-left #files { width: var(--sidebar-width) !important; border-right: 1px solid var(--line); border-left: 0; }
 .files-left #files-sizer { display: none; }
 .files-left #files #sidebar-sizer { inset: 0 -3px 0 auto; }

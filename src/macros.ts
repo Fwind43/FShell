@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { $, ask, button, changed, menu } from "./dom";
 import { onLanguage, t } from "./i18n";
+import { icon } from "./icons";
 import type { Choice } from "./palette";
 import { activeTab, watchTyping } from "./panes";
 
@@ -17,6 +18,7 @@ export const recording = () => recorded !== undefined;
 
 const load = async () => {
   macros = await invoke<Macro[]>("list_macros");
+  drawList();
 };
 load().catch(console.error);
 
@@ -127,12 +129,36 @@ opener.onclick = () => {
   }
   menu(left, bottom, items);
 };
+/** The macros in the side panel. A click plays one. */
+function drawList(): void {
+  $("macros-none").hidden = macros.length > 0;
+  $("macros-list").replaceChildren(...macros.map((macro) => {
+    const row = document.createElement("div");
+    const run = button(macro.name, () => play(macro));
+    const more = button("", () => edit(macro));
+    run.title = t("Play “{}”", macro.name);
+    run.disabled = !activeTab();
+    more.className = "more";
+    more.title = t("Edit a macro");
+    more.setAttribute("aria-label", `${more.title}: ${macro.name}`);
+    more.append(icon("more"));
+    row.append(run, more);
+    return row;
+  }));
+}
+
+const recorder = $<HTMLButtonElement>("macros-record");
+recorder.onclick = toggleRecording;
 const draw = () => {
   // Recording can always be stopped, even after the last tab was closed.
   opener.disabled = !activeTab() && !recorded;
   opener.setAttribute("aria-pressed", String(recording()));
   opener.title = t(recorded ? "Stop recording" : "Record and play back what you type");
   opener.lastChild!.textContent = t(recorded ? "Stop" : "Macros");
+  recorder.disabled = opener.disabled;
+  recorder.setAttribute("aria-pressed", String(recording()));
+  recorder.lastChild!.textContent = t(recorded ? "Stop recording" : "Record a macro");
+  drawList();
 };
 document.addEventListener("sessions", draw);
 onLanguage(draw);

@@ -17,6 +17,7 @@ import { showPalette } from "./palette";
 import { activate, activeTab, cycle, openTabs, setMulti, Tab, typingInAll } from "./panes";
 import { newSession, refresh, savedSessions, toggleSidebar } from "./sidebar";
 import "./status";
+import "./tools";
 
 function parseAddress(text: string): { user: string; host: string; port: number } | undefined {
   const m = /^([^@\s]+)@(?:\[([^\]\s]+)\]|([^:\s]+))(?::(\d{1,5}))?$/.exec(text.trim());

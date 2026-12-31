@@ -349,19 +349,12 @@ form.onsubmit = async (e) => {
   if ((e.submitter as HTMLButtonElement | null)?.value === "connect") connect(profile);
 };
 
-const showPressed = () => $("toggle-sidebar").setAttribute("aria-pressed", String(!$("sidebar").hidden));
-
 export function toggleSidebar(): void {
   if (toggleShared()) return;
   const bar = $("sidebar");
   bar.hidden = !bar.hidden;
-  if (!mobile) showPressed();
-  localStorage.setItem("sidebar", bar.hidden ? "hidden" : "shown");
 }
 
-$("sidebar").hidden = localStorage.getItem("sidebar") === "hidden";
-// On phones the panel also closes by itself, so its button is not a toggle there.
-if (!mobile) showPressed();
 $("toggle-sidebar").onclick = toggleSidebar;
 $("new-profile").onclick = () => edit();
 $("import-sessions").onclick = importSessions;
