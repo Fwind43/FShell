@@ -136,6 +136,28 @@ impl Profiles {
             })
     }
 
+    /// Adds the sessions that are not saved yet, in one write. Returns how many that were.
+    pub fn import(&self, found: Vec<Profile>) -> Result<usize> {
+        let mut added = 0;
+        self.0.update(|all| {
+            for new in found {
+                // The user may have been filled in since an earlier import.
+                let same = |old: &Profile| {
+                    (&old.name, &old.group, &old.host, old.port)
+                        == (&new.name, &new.group, &new.host, new.port)
+                        && (new.user.is_empty() || old.user == new.user)
+                        && old.serial.as_ref().map(|s| &s.path)
+                            == new.serial.as_ref().map(|s| &s.path)
+                };
+                if !all.iter().any(same) {
+                    all.push(new);
+                    added += 1;
+                }
+            }
+        })?;
+        Ok(added)
+    }
+
     pub fn forwards(&self, id: &str) -> Vec<Forward> {
         self.0.read(|all| {
             let found = all.iter().find(|p| p.id == id);

@@ -168,6 +168,24 @@ const zh: Record<string, string> = {
   "No open session": "没有打开的会话",
   "{} port forward": "{} 个端口转发",
   "{} port forwards": "{} 个端口转发",
+
+  // Import
+  "Import from MobaXterm": "从 MobaXterm 导入",
+  "OK": "确定",
+  "User name on {}": "{} 的用户名",
+  "Sessions imported: {}": "已导入会话：{} 个",
+  "Already saved: {}": "之前已保存：{} 个",
+  "This file has no sessions. In MobaXterm, right-click “User sessions” and export them to a file.":
+    "这个文件里没有会话。请在 MobaXterm 里右键“User sessions”，把会话导出成文件。",
+  "Passwords are not imported. Enter each one when you connect, and FShell can remember it.":
+    "密码不会导入。首次连接时输入，可以选择记住。",
+  "Not imported, FShell cannot open these:": "未导入，FShell 打不开这些：",
+  "Imported without these settings:": "已导入，但缺少这些设置：",
+  "gateway": "跳板机",
+  "proxy": "代理",
+  "command": "登录后执行的命令",
+  "serial": "没有写明串口",
+  "other": "其他类型",
 };
 
 /** Messages from the Rust side. The first match wins, so the more specific ones come first. */

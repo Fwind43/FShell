@@ -1,6 +1,7 @@
 import "@xterm/xterm/css/xterm.css";
 import "./style.css";
 import "./resize";
+import { importSessions } from "./moba";
 import { $, button, changed } from "./dom";
 import { toggleFiles } from "./files";
 import { openFind } from "./find";
@@ -83,6 +84,7 @@ const enabled = (id: string) => () => !$<HTMLButtonElement>(id).disabled;
 const allCommands: Command[] = [
   { name: "New local terminal", code: "KeyT", desktop: true, run: openLocal },
   { name: "New session", run: newSession },
+  { name: "Import from MobaXterm", run: importSessions },
   { name: "Connect to an SSH address", desktop: true, run: focusAddress },
   { name: "Find in terminal", code: "KeyF", when: hasTab, run: openFind },
   { name: "Copy selection", code: "KeyC", when: hasTab, run: copySelection },
@@ -145,6 +147,7 @@ if (!mobile) {
   starts.unshift(["Local terminal", openLocal]);
   starts.push(["SSH address", () => address.focus()]);
 }
+starts.push(["Import from MobaXterm", importSessions]);
 onLanguage(() => $("empty-actions").replaceChildren(...starts.map(([name, run]) => button(t(name), run))));
 const shortcuts = commands.filter(({ code }) => code).map((command) => [command.name, keys(command)]);
 shortcuts.push(["All commands", `${chord}P`], ["Next tab", "Ctrl+Tab"], ["Move between panes", `${chord}Arrow`]);

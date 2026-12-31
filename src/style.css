@@ -223,6 +223,7 @@ dialog label.check, .notice label.check { display: flex; align-items: center; ga
 dialog label.check input, .notice label.check input { height: auto; margin: 0; }
 dialog form > p { margin: 0 0 10px; overflow-wrap: anywhere; }
 dialog form > input { width: 100%; }
+dialog form > ul { max-height: 30vh; margin: 0 0 10px; padding-left: 18px; overflow: auto; overflow-wrap: anywhere; }
 dialog .hint { margin: 8px 0; color: var(--muted); }
 /* The main button stays first in the markup, where Enter finds it, and sits at the right. */
 dialog footer { display: flex; flex-direction: row-reverse; gap: 6px; margin-top: 12px; }

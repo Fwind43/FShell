@@ -2,6 +2,7 @@
 const paths = {
   menu: "M2.5 4h11M2.5 8h11M2.5 12h11",
   plus: "M8 3v10M3 8h10",
+  import: "M8 2.5v7M5 6.5l3 3 3-3M2.5 10.5v3h11v-3",
   close: "M4 4l8 8M12 4l-8 8",
   more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
   terminal: "M2 3h12v10H2zM4.5 6l2 2-2 2M8.5 10h3",

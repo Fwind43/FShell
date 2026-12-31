@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
-import { $, button, menu } from "./dom";
+import { $, ask, button, menu } from "./dom";
 import { errorText, t } from "./i18n";
 import { icon } from "./icons";
+import { importSessions } from "./moba";
 import { openPanes, Tab } from "./panes";
 import { mobile } from "./platform";
 import type { SerialOptions } from "./session";
@@ -33,10 +34,22 @@ let editing: Profile | undefined;
 let source: Profile | undefined;
 
 const address = ({ serial, user, host, port }: Profile) =>
-  serial ? `${serial.path} ${serial.baud}` : `${user}@${host}:${port}`;
+  serial ? `${serial.path} ${serial.baud}` : `${user && `${user}@`}${host}:${port}`;
 
-function connect({ id, name, host, port, user, keyPath, x11, serial }: Profile): void {
+async function connect(profile: Profile): Promise<void> {
+  const { id, name, host, port, keyPath, x11, serial } = profile;
   if (serial) return void new Tab({ kind: "serial", options: serial }, name);
+  // Imported sessions may lack the user. It is kept for the next time.
+  const user = profile.user || (await ask(t("User name on {}", host), t("Connect"), ""))?.trim();
+  if (!user) return;
+  if (!profile.user) {
+    try {
+      await invoke("save_profile", { profile: { ...profile, user }, password: null });
+    } catch (error) {
+      console.error(error);
+    }
+    void refresh();
+  }
   new Tab({ kind: "ssh", options: { host, port, user, keyPath: keyPath ?? undefined, x11 }, profile: id }, name);
 }
 
@@ -83,7 +96,7 @@ function render(): void {
       return words.every((word) => text.includes(word));
     })
     .sort((a, b) => Number(!a.group) - Number(!b.group) || a.group.localeCompare(b.group) || a.name.localeCompare(b.name, undefined, { numeric: true }));
-  if (!profiles.length) return note(t("No saved sessions yet."), button(t("New session"), () => edit()));
+  if (!profiles.length) return note(t("No saved sessions yet."), button(t("New session"), () => edit()), button(t("Import from MobaXterm"), importSessions));
   if (!shown.length) {
     const clear = button(t("Clear search"), () => {
       filter.value = "";
@@ -247,6 +260,7 @@ $("sidebar").hidden = localStorage.getItem("sidebar") === "hidden";
 if (!mobile) showPressed();
 $("toggle-sidebar").onclick = toggleSidebar;
 $("new-profile").onclick = () => edit();
+$("import-sessions").onclick = importSessions;
 field("protocol").onchange = showProtocol;
 if (mobile) for (const name of ["protocol", "x11"]) field(name).closest("label")!.hidden = true;
 $("editor-cancel").onclick = () => dialog.close();

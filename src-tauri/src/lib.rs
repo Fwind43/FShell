@@ -1,6 +1,7 @@
 mod forward;
 mod hostkeys;
 mod local;
+mod moba;
 mod profiles;
 mod serial;
 mod session;
@@ -238,6 +239,26 @@ async fn save_profile(
     blocking(move || profiles.save(profile, password)).await
 }
 
+/// Adds the sessions of a MobaXterm export. `prefix` makes their ids unique.
+#[tauri::command]
+async fn import_sessions(
+    app: State<'_, App>,
+    handle: AppHandle,
+    text: String,
+    prefix: String,
+) -> Result<moba::Report, String> {
+    let profiles = app.profiles.clone();
+    blocking(move || {
+        let home = handle.path().home_dir()?;
+        let (found, mut report) = moba::parse(&text, &prefix, &home.to_string_lossy());
+        let total = found.len();
+        report.added = profiles.import(found)?;
+        report.existing = total - report.added;
+        Ok(report)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn delete_profile(app: State<'_, App>, id: String) -> Result<(), String> {
     let profiles = app.profiles.clone();
@@ -380,6 +401,7 @@ pub fn run() {
             forget_host,
             list_profiles,
             save_profile,
+            import_sessions,
             delete_profile,
             list_files,
             make_dir,
