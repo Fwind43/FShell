@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::ssh::Jump;
 use crate::profiles::Profile;
-use crate::serial::SerialOptions;
+use crate::serial::{FlowKind, ParityKind, SerialOptions};
 
 /// What an import did, for the user to check.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -90,10 +90,16 @@ fn session(
         "0" | "7" if !field(1).is_empty() => {
             profile.host = field(1).into();
             profile.port = field(2).parse().unwrap_or(22);
-            profile.user = match field(3) {
-                "<default>" => String::new(),
-                user => user.into(),
-            };
+            let (user, saved_login) = login(field(3));
+            profile.user = user;
+            // The host may be written as `user@host`.
+            if let Some((user, host)) = field(1).split_once('@') {
+                let same = profile.user.is_empty() || profile.user == user;
+                if same && !user.is_empty() && !host.is_empty() && !host.contains('@') {
+                    profile.user = user.into();
+                    profile.host = host.into();
+                }
+            }
             let ssh = field(0) == "0";
             let (key, proxy) = if ssh { (14, 19) } else { (9, 10) };
             profile.x11 = ssh && field(5) == "-1";
@@ -104,6 +110,8 @@ fn session(
             for (used, about) in [
                 (!matches!(field(proxy), "" | "0"), "proxy"),
                 (ssh && !field(7).is_empty(), "command"),
+                (!ssh && !field(6).is_empty(), "start folder"),
+                (saved_login, "saved login"),
             ] {
                 if used {
                     let name = profile.name.clone();
@@ -114,16 +122,47 @@ fn session(
         }
         "8" => match fields.iter().skip(1).find_map(|f| port(f)) {
             Some(path) => {
-                // Speeds typed by hand are stored with this much added.
-                let baud = field(2).parse().unwrap_or(0u32);
-                let baud = if baud > 100_000_000 { baud - 100_000_000 } else { baud };
+                // Speeds are stored with one of these added, or plain by old versions.
+                let baud = match field(2).parse().unwrap_or(0u32) {
+                    n if n > 100_000_000 => n - 100_000_000,
+                    n if n >= 1_000_000 => n - 1_000_000,
+                    n => n,
+                };
+                let data_bits = match field(3) {
+                    "0" => Some(5),
+                    "1" => Some(6),
+                    "2" => Some(7),
+                    "3" | "" => Some(8),
+                    _ => None,
+                };
+                let stop_bits = match field(4) {
+                    "0" | "" => Some(1),
+                    "1" => Some(2),
+                    _ => None,
+                };
+                let parity = match field(5) {
+                    "0" | "" => Some(ParityKind::None),
+                    "1" => Some(ParityKind::Odd),
+                    "2" => Some(ParityKind::Even),
+                    _ => None,
+                };
+                let flow = match field(6) {
+                    "0" | "" => Some(FlowKind::None),
+                    "1" => Some(FlowKind::Software),
+                    "2" => Some(FlowKind::Hardware),
+                    _ => None,
+                };
+                if data_bits.is_none() || stop_bits.is_none() || parity.is_none() || flow.is_none() {
+                    let name = profile.name.clone();
+                    report.incomplete.push(Remark { name, about: "line settings" });
+                }
                 profile.serial = Some(SerialOptions {
                     path: path.into(),
                     baud: if (50..=10_000_000).contains(&baud) { baud } else { 9600 },
-                    data_bits: 8,
-                    stop_bits: 1,
-                    parity: Default::default(),
-                    flow: Default::default(),
+                    data_bits: data_bits.unwrap_or(8),
+                    stop_bits: stop_bits.unwrap_or(1),
+                    parity: parity.unwrap_or_default(),
+                    flow: flow.unwrap_or_default(),
                 });
                 return Some(profile);
             }
@@ -133,14 +172,16 @@ fn session(
             profile.rdp = true;
             profile.host = field(1).into();
             profile.port = field(2).parse().unwrap_or(3389);
-            profile.user = match field(3) {
-                "<default>" => String::new(),
-                user => user.into(),
-            };
+            let (user, saved_login) = login(field(3));
+            profile.user = user;
             profile.jumps = gateways([13, 14, 15, 18].map(field), home);
-            if !field(20).is_empty() {
-                let name = profile.name.clone();
-                report.incomplete.push(Remark { name, about: "gateway" });
+            for (used, about) in
+                [(!field(20).is_empty(), "gateway"), (saved_login, "saved login")]
+            {
+                if used {
+                    let name = profile.name.clone();
+                    report.incomplete.push(Remark { name, about });
+                }
             }
             return Some(profile);
         }
@@ -148,9 +189,13 @@ fn session(
             profile.telnet = true;
             profile.host = field(1).into();
             profile.port = field(2).parse().unwrap_or(23);
+            // A plain session may hold the default port of a gateway that it does not use.
+            let filled = |at: usize| field(at).bytes().any(|b| b != b'|' && !b.is_ascii_digit());
             for (used, about) in [
-                (!field(7).is_empty(), "gateway"),
+                (filled(4) || filled(6), "command"),
+                ((7..=9).any(filled), "gateway"),
                 (!matches!(field(11), "" | "0"), "proxy"),
+                (!login(field(3)).0.is_empty(), "user name"),
             ] {
                 if used {
                     let name = profile.name.clone();
@@ -188,6 +233,15 @@ fn session(
     let name = profile.name;
     report.skipped.push(Remark { name, about: unsupported });
     None
+}
+
+/// The user name, and whether it is only the name of a login that MobaXterm keeps, as in `[name]`.
+fn login(field: &str) -> (String, bool) {
+    match field.strip_prefix('[').and_then(|f| f.strip_suffix(']')) {
+        Some(name) => (name.into(), !name.is_empty()),
+        None if field.eq_ignore_ascii_case("<default>") => (String::new(), false),
+        None => (field.into(), false),
+    }
 }
 
 /// The port in a field like `COM3  (USB Serial Port (COM3))`.
@@ -332,7 +386,7 @@ mod tests {
         assert_eq!((all[0].host.as_str(), all[0].port), ("10.0.0.9", 23));
         assert_eq!((all[1].host.as_str(), all[1].port), ("far", 2323));
         let about: Vec<_> = report.incomplete.iter().map(|r| (r.name.as_str(), r.about)).collect();
-        assert_eq!(about, [("far", "gateway"), ("far", "proxy")]);
+        assert_eq!(about, [("far", "gateway"), ("far", "proxy"), ("far", "user name")]);
         assert_eq!(report.skipped, [Remark { name: "empty".into(), about: "Telnet" }]);
     }
 
@@ -349,6 +403,63 @@ mod tests {
         assert_eq!((serial.path.as_str(), serial.baud), ("COM3", 115200));
         assert_eq!((all[1].host.as_str(), all[1].x11), ("h", false));
         assert_eq!(report.skipped[0].about, "serial");
+    }
+
+    #[test]
+    fn serial_line_settings_are_kept() {
+        let (all, report) = read(concat!(
+            "[Bookmarks]\n",
+            "a=#131#8%-2%1009600%3%0%0%0%2%COM1 (Communications Port (COM1))#f\n",
+            "b=#131#8%-2%1115200%3%0%0%1%2%COM3#f\n",
+            "c=#131#8%-2%1019200%2%0%2%2%2%COM3#f\n",
+            "d=#131#8%-2%1001200%3%1%1%1%2%COM10#f\n",
+            "e=#131#8%0%1921600%3%0%3%1%2%COM1#f\n",
+            "f=#131#8%-1%1009600%3%0%0%1%2%Choose at session start#f\n",
+        ));
+        let kept: Vec<_> = all
+            .iter()
+            .filter_map(|p| p.serial.as_ref())
+            .map(|s| (s.path.as_str(), s.baud, s.data_bits, s.stop_bits, s.parity, s.flow))
+            .collect();
+        assert_eq!(kept, [
+            ("COM1", 9600, 8, 1, ParityKind::None, FlowKind::None),
+            ("COM3", 115200, 8, 1, ParityKind::None, FlowKind::Software),
+            ("COM3", 19200, 7, 1, ParityKind::Even, FlowKind::Hardware),
+            ("COM10", 1200, 8, 2, ParityKind::Odd, FlowKind::Software),
+            ("COM1", 921600, 8, 1, ParityKind::None, FlowKind::Software),
+        ]);
+        assert_eq!(report.incomplete, [Remark { name: "e".into(), about: "line settings" }]);
+        assert_eq!(report.skipped, [Remark { name: "f".into(), about: "serial" }]);
+    }
+
+    #[test]
+    fn a_default_gateway_port_is_no_gateway() {
+        let (all, report) = read("[Bookmarks]\ntn= #98#1%192.0.2.20%23%%%0%%22%%%0#f\n");
+        assert_eq!((all.len(), report), (1, Report::default()));
+    }
+
+    #[test]
+    fn users_are_found_in_every_form() {
+        let (all, report) = read(concat!(
+            "[Bookmarks]\n",
+            "a=#109#0%root@h%22%%#f\n",
+            "b=#109#0%root@h%22%<default>%#f\n",
+            "c=#109#0%root@h%22%other%#f\n",
+            "d=#109#0%h%22%[admin]%#f\n",
+            "e=#91#4%h%3389%[boss]%#f\n",
+            "f=#140#7%h%22%ops%-1%0%/srv%0%0%%0#f\n",
+        ));
+        let who: Vec<_> = all.iter().map(|p| (p.user.as_str(), p.host.as_str())).collect();
+        assert_eq!(who, [
+            ("root", "h"),
+            ("root", "h"),
+            ("other", "root@h"),
+            ("admin", "h"),
+            ("boss", "h"),
+            ("ops", "h"),
+        ]);
+        let about: Vec<_> = report.incomplete.iter().map(|r| (r.name.as_str(), r.about)).collect();
+        assert_eq!(about, [("d", "saved login"), ("e", "saved login"), ("f", "start folder")]);
     }
 
     #[test]
